@@ -31,7 +31,7 @@ Requirements in the Supabase dashboard: keep **Confirm email ON** (invitations a
 | Pages | `requireAdmin("<permission>")` first; without it the visitor is redirected to *No access*. |
 | Mutations | One dispatcher, `POST /api/admin/op/<name>`: same-origin check → session → permission → rate limit (240/min) → zod validation → run → audit entry → cache invalidation. Unknown ops return 401 to anonymous callers (no enumeration). |
 | Database | Stock, order status/cancellation and team changes are SQL functions that **re-check `admin_has_permission`** themselves and are not executable by `anon`/`authenticated`. A trigger prevents removing, demoting or suspending the **last active super admin**; nobody can change their own role or status. |
-| Storage | Images are uploaded by `POST /api/admin/upload` with the admin's **own** token. The Storage policy `catalog_staff_*` (via `is_catalog_staff()`) is a second, independent gate. No service-role key exists. |
+| Storage | Images are uploaded by `POST /api/admin/upload` (permission per folder, rate limit, size and real-image-bytes checks, audited) to **Cloudflare R2** with a server-only, bucket-scoped key; the public URL is saved in Supabase. When R2 isn't configured the route falls back to Supabase Storage with the admin's **own** token, where the `catalog_staff_*` policy (via `is_catalog_staff()`) is a second, independent gate. Saved image URLs must point at our own storage. No service-role key exists. See README "Media storage". |
 
 ### Roles
 
@@ -112,7 +112,8 @@ BASE_URL=http://localhost:3457 npm run admin:verify
 
 - Provision the first super admin (section 1) and keep **Confirm email ON** in Supabase Auth.
 - Fill **Settings → Store / Contact / Delivery** with the real details: nothing is invented, so contact fields start empty.
-- Replace the demo catalog with real products and images (Products), and publish real **Privacy** and **Terms** pages (Pages).
-- The Storage bucket `catalog` and its policies are created by migration 0007. If a migration environment can't write to `storage.*`, create the public bucket manually and add the four `catalog_staff_*` policies from that file.
+- Publish real **Privacy** and **Terms** pages (Pages). The six real products were imported on 2026-12-01 (handover §11); the demo products are unpublished.
+- **Image storage (Cloudflare R2):** set up locally on 2026-12-01 (`npm run r2:verify` passes). A deployed environment needs the five `R2_*` variables; without them uploads use the Supabase bucket below.
+- The Storage bucket `catalog` and its policies are created by migration 0007 (legacy/fallback uploads; existing images keep working). If a migration environment can't write to `storage.*`, create the public bucket manually and add the four `catalog_staff_*` policies from that file.
 - Notifications (email/WhatsApp) are **not** connected; the switches only store preferences.
 - Refund processing and a payment gateway are future phases; until then `refund_required` orders must be handled outside the system.

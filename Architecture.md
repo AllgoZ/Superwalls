@@ -8,7 +8,7 @@ How the system is put together and why. For setup and day-to-day use see [README
 2. **The database is the authority.** Every state change to orders, payments and inventory happens inside a `SECURITY DEFINER` Postgres function that runs in one transaction and enforces its own invariants (CHECK constraints, partial unique indexes, row locks).
 3. **No payment is ever assumed.** An order becomes `placed` only inside `finalize_payment`, called from a *verified* provider event. Redirects and client callbacks prove nothing.
 4. **Online payment only; guest and registered checkout share one pipeline.** No Cash on Delivery.
-5. **Provider-neutral payments.** One `PaymentGateway` interface; the app does not know which gateway is behind it. None is chosen yet, so production reports "payment not configured" rather than simulating success.
+5. **Provider-neutral payments.** One `PaymentGateway` interface; the app does not know which gateway is behind it. Razorpay is the implemented adapter; when the selected gateway is not fully configured the app reports "payment not configured" rather than simulating success.
 
 ## 2. System overview
 
@@ -24,6 +24,7 @@ How the system is put together and why. For setup and day-to-day use see [README
    └──── Supabase Auth (email + password) ──────┴──▶ Postgres
                                                      tables + RLS + SECURITY DEFINER functions + pg_cron
  Payment gateway ──signed webhook──▶ /api/payments/webhook/<provider>
+ Image hosts ──pictures──▶ browser: Cloudflare R2 (catalog and admin uploads; Supabase Storage / Cloudinary are fallbacks)
 ```
 
 - **Next.js 16.4** App Router with Cache Components (`cacheComponents`, `partialPrefetching`), React 19.3, Tailwind v4, shadcn/base-ui, Zustand, react-hook-form + zod 4. Next 16 differs from older versions; read `node_modules/next/dist/docs/` before changing framework-level code (see [AGENTS.md](AGENTS.md)).
@@ -39,18 +40,20 @@ How the system is put together and why. For setup and day-to-day use see [README
 | `src/app/(main)/` | Pages with the site chrome: home, orders, track, login, signup, profile, help, privacy, terms |
 | `src/app/(flow)/` | Focused flow pages (minimal chrome): cart, checkout, `checkout/return`, buy, product detail |
 | `src/app/api/` | Route Handlers (trusted server operations), see §6 |
-| `src/app/admin/` | Staff admin panel (own layout, `login`, and the protected `(panel)` group), see §12 |
+| `src/app/admin/` | Staff admin panel (own layout, `login`, and the protected `(panel)` group), see §11 |
 | `src/proxy.ts` | Admin only: refreshes the httpOnly admin session and redirects visitors with no session to the login page |
-| `src/app/pay/sandbox/` | Dev-only fake gateway page |
+| `src/app/pay/razorpay/`, `src/app/pay/sandbox/` | Razorpay checkout hand-off page; dev-only fake gateway page |
 | `src/components/` | `auth`, `cart`, `checkout`, `orders`, `profile`, `shop`, `layout`, `common`, `brand`, `ui` (shadcn) |
-| `src/lib/server/` | **Server-only** code: `db.ts` (pg Pool, `withTransaction`), `http.ts` (handler wrapper, rate limit, origin), `auth.ts`, `checkout.ts` (use-cases), `commerce-config.ts` (delivery rules from the DB), `content.ts` (cached public CMS readers), `guest-token.ts`, `errors.ts`, `supabase-ca.ts`, `payments/`, `admin/` (session, op dispatcher, ops, queries, exports) |
+| `src/lib/server/` | **Server-only** code: `db.ts` (pg Pool, `withTransaction`), `http.ts` (handler wrapper, rate limit, origin), `auth.ts`, `checkout.ts` (use-cases), `commerce-config.ts` (delivery rules from the DB), `content.ts` (cached public CMS readers), `guest-token.ts`, `errors.ts`, `supabase-ca.ts`, `r2.ts` (Cloudflare R2 uploads), `payments/`, `admin/` (session, op dispatcher, ops, queries, exports, `media.ts` image storage + URL allow-list) |
 | `src/lib/checkout/` | `contract.ts` (zod request/response schemas shared by client and server), `local-state.ts` (guest token refs, pending checkout) |
 | `src/lib/services/` | Client-side service layer: `contracts.ts` (interfaces), `repositories.ts` (backend switch), `supabase/*` (RLS reads), `api.ts` + `checkout.ts` (calls to `/api/*`), `mappers.ts`, `unavailable.ts`, `mock/` (demo catalog) |
 | `src/lib/{types,validation,config,orders,formatters,commerce,stores,hooks}` | Domain types, zod schemas, config (`commerce.ts`, `env.ts`), status metadata, pricing helpers, cart store, hooks |
+| `src/lib/cloudinary.ts` | Builds the resized Cloudinary delivery URL (safe on both sides), see §8 |
 | `supabase/migrations/` | `0001` schema, `0002` RLS, `0003` functions, `0004` demo catalog, `0005` pg_cron, `0006` admin access + audit log, `0007` catalog / stock ledger / Storage, `0008` order admin + promotions, `0009` store settings, `0010` storefront content |
 | `supabase/certs/` | Pinned Supabase root CA for verified TLS |
-| `scripts/` | `db-migrate`, `db-verify` (73 checks), `api-verify` (100 checks), `admin-verify` (+ `.catalog/.orders/.inventory/.cms/.settings` modules), `admin-bootstrap`, `db-url` helper |
-| `prompts/` | Original brief and the Supabase/payment amendment (the spec) |
+| `scripts/` | `db-migrate`, `db-verify` (73 checks), `api-verify` (100 checks), `admin-verify` (+ `.catalog/.orders/.inventory/.cms/.settings` modules), `r2-verify` (live R2 checks), `catalog-import` + `catalog-products` + `catalog-r2` (real products and their pictures), `admin-bootstrap`, `db-url` helper |
+| `product images/` | Source pictures for the catalog import; the folder name is the price in rupees (not tracked in git yet) |
+| `prompts/` | Original brief and the Supabase/payment amendment (the spec), plus the CMS, R2 (storage and catalog), Razorpay and Cloudinary plans |
 
 Import rule: anything under `src/lib/server/` starts with `import "server-only"`; client components must never import it. Shared shapes live in `src/lib/checkout/contract.ts`, which is safe on both sides.
 
@@ -58,7 +61,7 @@ Import rule: anything under `src/lib/server/` starts with `import "server-only"`
 
 | Table | Purpose / key constraints |
 |---|---|
-| `products` | `id text pk`, `price_paise`, `stock`, `stock_reserved`, `sort_order`. `CHECK (stock_reserved <= stock)` makes overselling impossible. Public read. |
+| `products` | `id text pk`, `price_paise`, `stock`, `stock_reserved`, `sort_order`, `is_active`, `is_demo` (marks the seeded demo rows). `CHECK (stock_reserved <= stock)` makes overselling impossible. Public read of active rows. |
 | `profiles` | 1:1 with `auth.users` (created by trigger). User may update `full_name`, `mobile` only. |
 | `addresses` | Per-user saved addresses; a trigger keeps exactly one default. |
 | `orders` | `customer_type` (`guest`/`registered`), `user_id` (restrict), contact, `address_snapshot`, `payment_status`, `order_status`, amounts in paise, `idempotency_key` (unique), `guest_tracking_token_hash`. Constraints: `orders_ownership` (registered ⇒ owner and no token; guest ⇒ token and no owner) and `total = subtotal − discount + delivery`. |
@@ -73,6 +76,8 @@ Import rule: anything under `src/lib/server/` starts with `import "server-only"`
 | `promotions`, `promotion_redemptions`, `order_notes` | Coupons, one redemption row per order that used one, internal order notes (0008). No browser access. |
 | `store_settings` | Key/value business settings; `is_public` rows (store, delivery, contact, footer) are readable by the storefront (0009). |
 | `homepage_banners`, `cms_sections`, `cms_pages`, `faqs` | Storefront content (0010); the public may read only published / active / visible rows. |
+
+Images are stored as **public URL strings** (not files) in `products.images` (jsonb `[{src, alt}]`), `categories.image_url`, `homepage_banners.desktop_image_url/mobile_image_url` and the `store_settings` logo; the files themselves live in Supabase Storage, Cloudflare R2, Cloudinary or the app's own `/products/` folder (§8.1). `order_items.image_src` snapshots the first product image at purchase.
 
 Catalog columns added in 0007: `category_id`, `sku`, `low_stock_threshold`, `is_featured`, `seo_title`, `seo_description`, `archived_at` (archive = `is_active=false` + `archived_at`; a product's `id` is its permanent URL slug). Order columns added in 0008: `refunded_paise`, `cancel_reason`, `cancelled_at/by`, `promotion_id`, `coupon_code`.
 
@@ -95,8 +100,10 @@ All are `SECURITY DEFINER`; a final loop revokes `EXECUTE` from `public`/`anon`/
 | `get_guest_order`, `claim_guest_orders` | Guest lookup by `(order_number, sha256(token))`; claim to an account after proven ownership. |
 | `expire_reservations` | Releases expired holds; cancels unpaid orders after 24 h. Run by pg_cron every minute, lazily on checkout, and via the optional cron route. |
 | `check_rate_limit` | Atomic window counter. |
-| `set_order_status` | Guarded fulfilment transitions (no caller yet; for the future back-office). |
+| `set_order_status` | Original guarded fulfilment transition; no caller (the admin panel uses `admin_set_order_status`). |
 | `order_json`, `add_order_event` | Serialisation and timeline helpers. |
+
+Later migrations add the staff functions (`admin_*`, `evaluate_promotion`), summarised in §11.
 
 Lock order everywhere: **products (by id) → orders → payments → reservations**.
 
@@ -135,12 +142,13 @@ Lock order everywhere: **products (by id) → orders → payments → reservatio
 | `/api/orders/claim` | POST | Attach guest orders to the signed-in account |
 | `/api/payments/verify` | POST | Server-side check of a browser-returned payment |
 | `/api/payments/webhook/[provider]` | POST | Signed provider webhook |
-| `/api/payments/sandbox/{session,complete}` | POST | Dev-only fake gateway (404 in production) |
+| `/api/payments/razorpay/session` | POST | Key id, server amount and (for the order's owner) contact prefill for `/pay/razorpay`; 404 unless Razorpay is active |
+| `/api/payments/sandbox/{session,complete}` | GET / POST | Dev-only fake gateway (404 in production) |
 | `/api/cron/expire-reservations` | GET | Optional cron fallback, bearer `CRON_SECRET` |
 | `/api/coupons/validate` | POST | Cart preview of a coupon (server prices the cart; rate limited) |
 | `/api/admin/auth/login`, `/api/admin/auth/logout` | POST | Staff session (httpOnly cookies) |
 | `/api/admin/op/[name]` | POST | The single admin mutation dispatcher (see §11) |
-| `/api/admin/upload` | POST | Image upload to Storage with the admin's own token |
+| `/api/admin/upload` | POST | Image upload: permission + size + magic-byte checks, then a signed `PUT` to Cloudflare R2 (Supabase Storage with the admin's own token when R2 isn't configured); returns the public URL |
 | `/api/admin/export/[kind]` | GET | CSV exports (orders, customers, sales, products, inventory, adjustments); permission-gated and audited |
 
 Every handler goes through `handle()` in `src/lib/server/http.ts`: maps `ApiError`/SQL errors to stable `{ error: { code, message } }` JSON, re-throws Next control-flow errors with `unstable_rethrow`, never leaks internals.
@@ -148,6 +156,8 @@ Every handler goes through `handle()` in `src/lib/server/http.ts`: maps `ApiErro
 ## 7. Payment gateway abstraction
 
 `src/lib/server/payments/types.ts` defines `PaymentGateway`: `createPaymentSession`, `resumePaymentSession`, `verifyPayment`, `handlePaymentWebhook`, `refundPayment`, plus `InvalidSignatureError`. `index.ts` registers adapters by `PAYMENT_PROVIDER` and exposes `applyPaymentEvent` (the bridge to `finalize_payment`). Adapter rules: integer paise; official signature verification over the raw body; stable `eventId`; secrets from server-only env.
+
+**Razorpay** (`razorpay.ts`): `createPaymentSession` creates a Razorpay order (receipt = our payment id, automatic capture) and redirects to `/pay/razorpay`, which loads `checkout.js`. `verifyPayment` checks `HMAC(order_id|payment_id, key secret)`, fetches the payment, captures it if only authorised, and reports `paid` only when captured. `handlePaymentWebhook` checks `X-Razorpay-Signature` over the raw body with the webhook secret and maps `payment.captured` / `order.paid` to paid and `payment.failed` to failed. The `eventId` is `<event>:<payment id>` from the signed body (the event-id header is unsigned). `payment_events` stores a trimmed record without contact details. In production the adapter needs a live key and the webhook secret. `refundPayment` is not implemented.
 
 The **sandbox** adapter (HMAC-SHA256 signed webhooks, local pay page) exists only so the full path can be tested; `isSandboxEnabled()` is false when `NODE_ENV=production`. To add a real provider, see README "Payment gateway setup".
 
@@ -157,6 +167,21 @@ The **sandbox** adapter (HMAC-SHA256 signed webhooks, local pay page) exists onl
 - **State.** Cart and Buy-Now are Zustand stores (cart persisted to `localStorage`, guarded against hydration mismatch; guest token refs and the pending-checkout note use `browser-storage.ts`, which is safe when storage is blocked); server data goes through `use-service-query`; session through `use-session` fed by `AuthSync`.
 - **Checkout UI** keeps the three-step design: Delivery (guest/registered variants, saved-address picker) → Review (online-only, loading/failed states) → Return/Confirmation (verified outcome only).
 - **Rendering.** Cache Components: static shell, with request-time data (`params`, `searchParams`, live stock) read behind `<Suspense>`; the home product grid streams so stock is fresh.
+
+### 8.1 Product images
+
+Every storefront product picture goes through one component, `ProductImage` ([product-image.tsx](src/components/common/product-image.tsx)). Where it is served from depends on the stored URL:
+
+| Source | Stored URL | How the storefront loads it |
+|---|---|---|
+| Demo catalog | `/products/*.svg` | From the app, unoptimised |
+| Admin uploads | R2 (`https://images.superwalls.in/<folder>/<year>/<uuid>.<ext>`), or the Supabase bucket `catalog` without R2 credentials (§11) | Next.js image optimiser (`images.remotePatterns` in `next.config.ts`) |
+| Imported catalog | `https://images.superwalls.in/products/catalog/<name>-<content hash>.<jpg or webp>` | Next.js image optimiser |
+| Cloudinary (fallback, nothing stored there) | `res.cloudinary.com/<cloud>/image/upload/…f_auto,q_auto/…` | Straight from Cloudinary's CDN; a `next/image` loader ([cloudinary.ts](src/lib/cloudinary.ts)) adds `c_limit,w_<width>` |
+
+Admin screens show all stored URLs unoptimised.
+
+**Catalog import** ([catalog-import.mjs](scripts/catalog-import.mjs), run by hand, never by the app). It checks the files in `product images/` against [catalog-products.mjs](scripts/catalog-products.mjs), uploads each distinct file once, and only then writes categories and products in one transaction. Re-running refreshes product text, price and pictures; it never overwrites stock. With the R2 key pair set, [catalog-r2.mjs](scripts/catalog-r2.mjs) keeps square JPEGs byte for byte, converts other pictures to WebP (padding non-square ones with a softened continuation of their edges, using the `sharp` that Next.js installs), signs the `PUT` with the real body hash, names objects by content hash with immutable caching, and reads each one back from `R2_PUBLIC_URL` before the database step. Without R2 credentials it uses Cloudinary, as originally planned.
 
 ## 9. Security checklist (what is enforced where)
 
@@ -169,12 +194,18 @@ The **sandbox** adapter (HMAC-SHA256 signed webhooks, local pay page) exists onl
 | Guest privacy | 256-bit token, hash only; no RLS policy matches guests; POST-only lookup; IP rate limit |
 | Account takeover via email | Claim needs token or Supabase-verified email; fail-closed on auto-confirm |
 | Webhook forgery/replay | Signature before parse, `UNIQUE (provider, event_id)` |
+| Forged browser payment proof | Razorpay signature checked with the server-only key secret, then the payment is fetched from Razorpay before `finalize_payment` |
+| Contact details on the pay page | `/api/payments/razorpay/session` returns the prefill only to the proven owner of the order |
+| Test or half-configured gateway in production | Razorpay is active in production only with a `rzp_live_` key and the webhook secret; the sandbox is refused |
 | Double submit / double pay | Idempotency key, one live attempt per order, idempotent `finalize_payment` |
 | Abuse | DB-backed rate limits on checkout, retry, track, claim, verify |
+| Image storage credentials | R2 key pair is server-only, scoped to one bucket; in the app only the permission-checked upload route uses it (the hand-run `catalog-r2` and `r2-verify` scripts also do); never `NEXT_PUBLIC_`. No browser CORS rule is needed |
+| Cloudinary credentials | API key and secret are server-only and used by the import script alone; the app never reads them |
+| Image URL integrity | `assertAllowedImageUrl` accepts only our R2 public prefix, the Supabase bucket prefix, our own Cloudinary cloud and bundled `/products/*`; rejects dot segments, query/fragment, backslashes, encoded slashes and look-alike hosts |
 
 ## 10. Verification
 
-`npm run db:verify` (73 DB checks incl. a 12-way oversell race and RLS denials), `npm run api:verify` (100 HTTP checks against `npm run dev`), `npm run admin:verify` (367 checks on the admin CMS: sessions and roles, every module, direct unauthorised calls, stock/coupon races, checkout enforcement, storefront synchronisation, content sanitisation, revenue correctness), plus `typecheck`, `lint`, `build`. The database runs on Supabase in Tokyo (`ap-northeast-1`); the pooler allows 15 session connections, so run `db:verify` while the dev server is idle. Browser UI flows have **not** been driven end-to-end in a real browser.
+`npm run db:verify` (73 DB checks incl. a 12-way oversell race and RLS denials), `npm run api:verify` (100 HTTP checks against `npm run dev` with the sandbox gateway and the demo products published), `npm run admin:verify` (admin CMS: sessions and roles, every module, direct unauthorised calls, stock/coupon races, checkout enforcement, storefront synchronisation, content sanitisation, revenue correctness; 367 checks at the last full run, 2026-10-27, before the R2 checks were added), `npm run r2:verify` (live Cloudflare R2: signed upload, public delivery, anonymous writes refused; needs the `R2_*` variables), `npm run catalog:import -- --dry-run` (catalog files only; changes nothing), plus `typecheck`, `lint`, `build`. The database runs on Supabase in Tokyo (`ap-northeast-1`); the pooler allows 15 session connections, so run `db:verify` while the dev server is idle. In a real browser only the Razorpay test payment (netbanking success and failure) has been driven; the other UI flows have not. The Razorpay checks are not yet in the repo. Current results and known harness limits: [handover.md](handover.md).
 
 ## 11. Admin CMS (summary)
 
@@ -187,12 +218,14 @@ Full guide: [Admin-CMS.md](Admin-CMS.md). The panel is a second trust zone in th
 - **Promotions.** `evaluate_promotion` is the single authority, called by the cart preview and again, under a row lock on the coupon, inside `create_checkout_order`; a cancelled order frees its use. Delivery fee / threshold / minimum order / serviceable areas are read from `store_settings.delivery` by `startCheckout`.
 - **Content.** `homepage_banners`, `cms_sections`, `cms_pages`, `faqs` and `store_settings` (public rows) feed cached, tagged readers; pages are Markdown rendered without raw HTML.
 - **Audit.** `admin_activity_logs` is append-only (triggers reject update/delete/truncate), has no foreign keys, and redacts credential-like keys.
-- **Files.** Images go to the public Storage bucket `catalog` using the admin's own token under the `catalog_staff_*` policies. Nothing in the repo holds a service-role key.
+- **Files.** Admin uploads go through `POST /api/admin/upload` ([r2.ts](src/lib/server/r2.ts), [media.ts](src/lib/server/admin/media.ts)) to Cloudflare R2 when it is configured, otherwise to Supabase Storage. For R2 the server validates, signs an S3 `PUT` (SigV4 via `aws4fetch`, real body hash) with a server-only key and returns `R2_PUBLIC_URL/<folder>/<year>/<uuid>.<ext>`, which the admin forms save in Supabase. Keys are unique and objects immutable (`Cache-Control: immutable`), so nothing is overwritten or deleted. R2 is selected when `R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY` are set (then all five `R2_*` values are mandatory and uploads fail closed with `503 BACKEND_NOT_CONFIGURED`); otherwise the old path to the public Supabase bucket `catalog` (admin's own token, `catalog_staff_*` policies) is used. Legacy Supabase URLs stay valid. `next.config.ts` adds the `R2_PUBLIC_URL` host to `images.remotePatterns`. Trade-off: with R2 the upload route's permission check is the only write gate (Supabase Storage RLS used to be a second one). Nothing in the repo holds a service-role key. Plan and decisions: [prompts/r2-plan.md](prompts/r2-plan.md).
+- **Storage provider: R2 (owner's choice, 2026-12-01).** Bucket `superwalls`, public through the custom domain `https://images.superwalls.in`. The choice is made purely by config, so Supabase Storage remains the fallback where the R2 credentials are blank. Because stored URLs are full public URLs, switching provider later never breaks existing images (both prefixes stay allowed), but moving old objects needs a copy-and-rewrite script.
 
 ## 12. Known limitations and extension points
 
-- **Gateway adapter and refunds** – interface and `refund_required` flags exist; no provider adapter yet.
-- **Refund processing** – cancelling a paid order flags it `refund_required`; issuing the refund and setting `refunded_paise` / `refunded` status is the gateway phase.
+- **Refunds** – cancelling a paid order flags it `refund_required`. The interface method exists, but the Razorpay adapter does not implement it; issuing the refund and setting `refunded_paise` / `refunded` status is not built.
+- **Reconciliation** – none scheduled: a payment is recorded by the browser verification or the webhook.
 - **Emails** (confirmation, tracking link) and **password reset** – not built; rely on Supabase Auth mail, which needs custom SMTP before launch.
-- **Catalog and pricing policy** – demo products and placeholder delivery/discount in `src/lib/config/commerce.ts` (applied server-side too).
+- **Catalog and delivery settings** – the six real products were imported on 2026-12-01. Delivery rules come from `store_settings.delivery` (admin panel); `src/lib/config/commerce.ts` is only the fallback. There is no automatic discount, only coupons.
 - **Rate limits** are per IP; behind a proxy confirm `clientIp()` reads the right header for the host.
+- **Image delivery** – production should serve R2 through a custom domain (the `r2.dev` URL is rate-limited and meant for development). Moving to another domain later means rewriting the stored URLs. Uploaded objects are never deleted. R2 pictures are resized by the Next.js image optimiser (check the host's limits and pricing for it).

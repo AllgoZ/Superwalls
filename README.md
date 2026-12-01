@@ -29,7 +29,7 @@ npm run db:migrate             # create / update the database schema
 npm run dev                    # http://localhost:3000
 ```
 
-Requires Node 20+ (developed on Node 24). Scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `db:migrate`, `db:verify`, `api:verify`, `admin:bootstrap`, `admin:verify`.
+Requires Node 20+ (developed on Node 24). Scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `db:migrate`, `db:verify`, `api:verify`, `admin:bootstrap`, `admin:verify`, `r2:verify`.
 
 **Admin panel:** create your own account at `/signup`, confirm the email, then `npm run admin:bootstrap -- --email you@example.com` and sign in at `/admin/login`. Details in [Admin-CMS.md](Admin-CMS.md).
 
@@ -43,13 +43,42 @@ See [.env.example](.env.example). Server-only values never carry a `NEXT_PUBLIC_
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | public | Publishable (formerly "anon") key. Can only do what RLS allows. |
 | `SUPABASE_DB_URL` | **server** | Postgres connection (use the IPv4 *Session pooler* string, URL-encode the password). Used by route handlers and `scripts/db-*.mjs`. |
 | `NEXT_PUBLIC_SITE_URL` | public | Origin for payment return URLs. Defaults to the request origin. |
-| `PAYMENT_PROVIDER` | server | Selects the gateway adapter. **Empty = payments not configured.** |
+| `PAYMENT_PROVIDER` | server | Selects the gateway adapter (`razorpay`, or `sandbox` locally). **Empty = payments not configured.** |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | **server** | Razorpay API key pair and webhook signing secret (see "Payment gateway setup"). Only the key id is ever sent to the browser. |
 | `INVENTORY_RESERVATION_MINUTES` | server | How long stock is held for an unpaid order (default 30, range 5 to 1440). |
 | `PAYMENT_SANDBOX_WEBHOOK_SECRET` | server | Local testing only (see "Sandbox gateway"). |
 | `CRON_SECRET` | server | Optional bearer secret for the HTTP cron fallback. |
 | `NEXT_PUBLIC_WHATSAPP_NUMBER`, `NEXT_PUBLIC_SUPPORT_EMAIL` | public | Fallback support links. The values saved in **Settings → Contact** in the admin panel take priority. |
+| `R2_ENDPOINT`, `R2_BUCKET` | server | Cloudflare R2 S3 endpoint (`https://<account-id>.r2.cloudflarestorage.com`) and bucket name. Not secret. |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | **server** | R2 S3 API token (Object Read & Write, limited to the one bucket). Setting either turns R2 uploads on; then all five R2 values are required. |
+| `R2_PUBLIC_URL` | server | Public base URL of the bucket (custom domain, or the `r2.dev` URL for development). Decides which image URLs are accepted and shown. |
 
 No service-role key is used anywhere. Privileged work runs on the server's own Postgres connection (below), so there is nothing privileged to leak to the frontend.
+
+## Media storage (Cloudflare R2)
+
+Images uploaded in the admin panel (product images, category images, banners, the business logo) are stored in a Cloudflare R2 bucket (`superwalls`, served from `https://images.superwalls.in`); the resulting **public URL is saved in Supabase** in the existing columns (`products.images`, `categories.image_url`, `homepage_banners.*_image_url`, `store_settings` logo). Nothing in the database schema changed.
+
+- **Flow:** admin browser → `POST /api/admin/upload` (same-origin, permission, rate limit, size and real-image-bytes checks) → server signs an S3 `PUT` to R2 with the server-only key → the route returns `{ url }` → the admin form saves that URL through the normal product/category/banner operations, which only accept URLs on our own storage.
+- **Setup:** create an **S3 API token** (Cloudflare → R2 → Manage API tokens; *Object Read & Write*, restricted to the bucket), enable public access for the bucket (a custom domain for production, `r2.dev` only for development), then put the five `R2_*` values in `.env.local` (never in chat or git) and restart the dev server. Run `npm run r2:verify`.
+- **Fallback and legacy:** with no R2 credentials, uploads keep going to the Supabase Storage bucket `catalog`. URLs that already point at that bucket remain valid, so nothing has to be migrated.
+- **No CORS setup is needed:** uploads are server to R2, and the storefront loads images through `next/image`.
+- Uploaded objects are immutable (`Cache-Control: public, max-age=31536000, immutable`, unique keys) and are never deleted by the app.
+
+## Catalog import
+
+The real products and their pictures are imported from the `product images/` folder (folder name = price in rupees; names and text in [scripts/catalog-products.mjs](scripts/catalog-products.mjs), plan in [prompts/r2-catalog-plan.md](prompts/r2-catalog-plan.md)).
+
+```bash
+npm run catalog:import -- --dry-run                    # check the files; changes nothing
+npm run catalog:import -- --stock 100 --hide-demo      # upload and create/update the products
+```
+
+Pictures go to Cloudflare R2 when the `R2_*` key pair is set (the same switch as admin uploads), under `products/catalog/`. Square JPEGs are uploaded as they are; other pictures become WebP and non-square ones are padded to square. Every picture is read back from `R2_PUBLIC_URL` before the database changes. The storefront resizes them with the Next.js image optimiser, so `R2_PUBLIC_URL` must be set where the app is built.
+
+Without R2 credentials the script uses Cloudinary instead (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`; the app itself uses only the cloud name).
+
+Re-running refreshes pictures, text and prices (overwriting admin-panel edits to them) and never overwrites stock.
 
 ## Routes
 
@@ -65,6 +94,7 @@ No service-role key is used anywhere. Privileged work runs on the server's own P
 | `/help`, `/privacy`, `/terms` | FAQ (from the admin panel) and legal pages (built-in text until staff publish their own) |
 | `/about`, `/contact`, `/shipping`, `/refund-policy` | Pages that exist once staff publish them in the admin panel (404 until then) |
 | `/admin/*` | **Staff only.** Dashboard, products, categories, orders, customers, inventory, promotions, content, pages, FAQs, reports, settings, team, activity log. Not linked from the storefront, `noindex`, and protected by its own login |
+| `/pay/razorpay` | Opens Razorpay's checkout for an order the server created |
 | `/pay/sandbox` | **Dev-only** fake gateway page (404 outside local testing) |
 | `/api/*` | Trusted server operations (see "Backend operations") |
 
@@ -131,6 +161,7 @@ cart ─▶ POST /api/checkout ─▶ order(pending_payment) + stock reserved �
 - **Webhooks:** signature verified over the raw body with a constant-time compare *before* parsing; unknown providers 404; events are recorded in `payment_events` with `UNIQUE (provider, event_id)` so replays are no-ops.
 - **Rate limits** (DB-backed, so they hold across serverless instances): checkout, retry, tracking, claim, verify.
 - **Auth:** the server never decodes tokens itself; it asks Supabase Auth to verify the bearer token.
+- **Image storage:** the R2 write key is server-only and scoped to one bucket; in the app, the only code path that uses it is the permission-checked admin upload route (audited); the hand-run catalog import and `r2:verify` scripts use it too. Image references saved in the database must start with our own public storage prefix (no foreign hosts, traversal, query strings or encoded slashes).
 - `next build` output was scanned: no DB URL, password, webhook secret or "service_role" string appears in client bundles.
 
 ## Backend operations
@@ -149,11 +180,22 @@ Schema and functions live in [supabase/migrations](supabase/migrations) (`0001` 
 
 Coupons: `POST /api/coupons/validate` previews a code for a cart; `create_checkout_order` re-validates it under a lock and stores the discount. Delivery rules (fee, free-delivery threshold, minimum order, serviceable PIN codes/cities) come from the database (`store_settings.delivery`, edited in the admin panel), not from code.
 
-## Payment gateway setup (action needed)
+## Payment gateway setup (Razorpay)
 
-The gateway is **not chosen**, so the adapter is not written. The seam is [src/lib/server/payments/](src/lib/server/payments): implement the `PaymentGateway` interface in `types.ts` (`createPaymentSession`, `resumePaymentSession`, `verifyPayment`, `handlePaymentWebhook`, `refundPayment`), register it in `index.ts`, and set `PAYMENT_PROVIDER`. Rules for the adapter: verify the provider's official signature, return a stable `eventId`, use integer paise, read secrets from server-only env vars.
+Razorpay Standard Checkout is wired in ([razorpay.ts](src/lib/server/payments/razorpay.ts), plan in [prompts/razorpay-plan.md](prompts/razorpay-plan.md)). Set `PAYMENT_PROVIDER=razorpay`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`.
 
-For Razorpay, for example, you would set `PAYMENT_PROVIDER=razorpay`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`; in the Razorpay dashboard create a webhook to `https://<your-domain>/api/payments/webhook/razorpay` for `payment.captured` and `payment.failed`, use the same webhook secret, and have the adapter verify `X-Razorpay-Signature` (HMAC-SHA256 of the raw body). Until an adapter is registered and `PAYMENT_PROVIDER` is set, checkout returns `503 PAYMENT_NOT_CONFIGURED` *before* creating any order or holding any stock.
+1. Checkout creates our order, then a Razorpay order for the server-computed amount (automatic capture).
+2. The browser goes to `/pay/razorpay`, which opens Razorpay's checkout.
+3. The signed result is posted to `/api/payments/verify`; the server checks the signature, reads the payment from Razorpay and only then finalises.
+4. Razorpay also calls `/api/payments/webhook/razorpay`, so a payment is recorded even if the customer closes the tab.
+
+**Going live:** finish Razorpay account activation and website verification; put the live values and `NEXT_PUBLIC_SITE_URL` in the hosting environment; in the dashboard (live mode) add a webhook to `https://<your-domain>/api/payments/webhook/razorpay` for `payment.captured`, `payment.failed` and `order.paid` with the same webhook secret; make one small real payment and refund it from the dashboard.
+
+- With `NODE_ENV=production` the gateway is refused (`503 PAYMENT_NOT_CONFIGURED`) unless the key id starts with `rzp_live_` **and** the webhook secret is set. A deployed build with test keys therefore takes no orders.
+- Webhooks cannot reach `localhost`. Locally, the browser verification path confirms payments.
+- Refunds are not built: issue them from the Razorpay dashboard.
+
+To add another provider, implement `PaymentGateway` ([types.ts](src/lib/server/payments/types.ts)) and register it in [index.ts](src/lib/server/payments/index.ts): verify the official signature, return a stable `eventId`, use integer paise, keep secrets server-only.
 
 ### Sandbox gateway (local testing only)
 
@@ -174,13 +216,13 @@ For Razorpay, for example, you would set `PAYMENT_PROVIDER=razorpay`, `RAZORPAY_
 | `npm run admin:verify` (needs `npm run dev`) | 367 checks on the admin CMS: sign-in and roles, every module, unauthorised API calls, validation, stock and coupon races, checkout enforcement, storefront sync, content sanitisation, revenue correctness |
 | `npm run typecheck`, `npm run lint`, `npm run build` | Clean |
 
-Covers the 17 acceptance scenarios. **Not covered:** the browser UI flows were not driven in a real browser (pages were smoke-tested for HTTP 200 and the logic is covered at API level), and the real gateway path cannot be tested until a provider exists.
+Covers the 17 acceptance scenarios. **Not covered by these scripts:** browser UI flows. `api:verify` runs on the sandbox gateway, so set `PAYMENT_PROVIDER=sandbox` for it. The Razorpay path was checked separately with test keys on 2026-11-30 (see [handover.md](handover.md) §10).
 
 ## Not built yet
 
 (Status, owners of each action and a prioritised plan are in [handover.md](handover.md).)
 
-A real payment adapter and **refunds** (the interface and `refund_required` flags exist; the admin panel flags cancelled paid orders but cannot refund them); transactional emails and WhatsApp messages (notification switches only store preferences); password reset UI; the real catalog, delivery policy and legal pages, which staff now enter through the admin panel.
+**Refunds** (the interface and `refund_required` flags exist; the admin panel flags cancelled paid orders but cannot refund them); transactional emails and WhatsApp messages (notification switches only store preferences); password reset UI; the real catalog, delivery policy and legal pages, which staff now enter through the admin panel.
 
 ## Brand assets
 

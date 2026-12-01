@@ -2,7 +2,7 @@
 
 # SuperWalls – instructions for Claude Code
 
-Mobile-first storefront: Next.js 16 (App Router, Cache Components) + TypeScript + Tailwind v4 + shadcn/base-ui + Supabase (Postgres/Auth/RLS). Read [README.md](README.md) for usage, [Architecture.md](Architecture.md) for design, [Admin-CMS.md](Admin-CMS.md) for the admin panel, [handover.md](handover.md) for current status and next steps.
+Mobile-first storefront: Next.js 16 (App Router, Cache Components) + TypeScript + Tailwind v4 + shadcn/base-ui + Supabase (Postgres/Auth/RLS), Razorpay payments, product pictures on Cloudflare R2. Read [README.md](README.md) for usage, [Architecture.md](Architecture.md) for design, [Admin-CMS.md](Admin-CMS.md) for the admin panel, [handover.md](handover.md) for current status and next steps.
 
 ## Non-negotiables
 
@@ -10,6 +10,10 @@ Mobile-first storefront: Next.js 16 (App Router, Cache Components) + TypeScript 
 - **Online payment only. Guest and registered checkout both stay supported.** Never add Cash on Delivery.
 - **Never simulate a successful production payment.** With no gateway configured, checkout must return `503 PAYMENT_NOT_CONFIGURED` before creating an order. The sandbox gateway is dev-only and must stay refused when `NODE_ENV=production`.
 - **Privileged credentials stay server-side.** Do not introduce a `NEXT_PUBLIC_` variable for anything secret, and do not add a service-role key. Server code lives in `src/lib/server/` and starts with `import "server-only"`.
+- **Razorpay is the implemented gateway** (`src/lib/server/payments/razorpay.ts`). In production it is active only with a `rzp_live_` key and `RAZORPAY_WEBHOOK_SECRET`; don't relax that. The `RAZORPAY_*` secrets are server-only and never printed; the key id reaches the browser only through the session route.
+- **Admin image uploads have two config-selected providers: Cloudflare R2 (when the `R2_*` key pair is set) or Supabase Storage (default while the R2 credentials are blank).** The owner chose R2 (2026-12-01): bucket `superwalls`, public at `https://images.superwalls.in`; keep the Supabase path as the config fallback, and don't assume a deployed environment has the `R2_*` values. `R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY` are server-only (never `NEXT_PUBLIC_`, never printed, never committed; scripts print variable *names* only). In the app, the only code that writes to R2 is `src/lib/server/r2.ts`, reached through `storeImage` in the permission-checked `POST /api/admin/upload`; the other writers are the hand-run scripts `catalog-r2.mjs` (catalog import) and `r2-verify.mjs`. Image URLs saved through the app pass `assertAllowedImageUrl`; don't loosen that allow-list. Plan: `prompts/r2-plan.md`.
+- **Catalog import** (`scripts/catalog-import.mjs`) puts pictures in R2 under `products/catalog/` when the R2 key pair is set (`scripts/catalog-r2.mjs`; content-hashed, immutable names). Product names, text and prices for the import live in `scripts/catalog-products.mjs`. Plan: `prompts/r2-catalog-plan.md`.
+- **Cloudinary is an unused fallback** (the import uses it only without R2 credentials; nothing was ever uploaded there). `CLOUDINARY_API_KEY`/`CLOUDINARY_API_SECRET` are server-only and read by that script alone; the app reads only `CLOUDINARY_CLOUD_NAME` and accepts only our own cloud's URLs. Stored Cloudinary URLs must keep the `f_auto,q_auto/` step, which the storefront loader (`src/lib/cloudinary.ts`) rewrites to the needed width.
 - **Do not trust the client.** Prices, totals, stock, payment status and ownership are decided server-side/in SQL. A redirect or client callback never marks an order paid; only `finalize_payment` (from a verified event) does.
 - **Money is integer paise** end to end. Format only at the UI edge (`src/lib/formatters`).
 - **Never commit secrets.** `.env.local` is git-ignored; `.env.example` is a credential-free template. Don't print secret values in output or logs.
@@ -25,12 +29,15 @@ npm run lint           # eslint (CI bar: --max-warnings=0)
 npm run build          # production build
 npm run db:migrate     # apply supabase/migrations/*.sql (idempotent) using SUPABASE_DB_URL
 npm run db:verify      # 73 database checks (races, RLS, idempotency, guest isolation)
-npm run api:verify     # 100 end-to-end checks; needs `npm run dev` running and PAYMENT_PROVIDER=sandbox
+npm run api:verify     # 100 end-to-end checks; needs `npm run dev` running, PAYMENT_PROVIDER=sandbox and the demo products published
 npm run admin:verify   # admin CMS checks (auth, roles, every module, storefront sync); needs `npm run dev` (BASE_URL=http://localhost:<port> if not 3000)
 npm run admin:bootstrap -- --email you@example.com   # provision the FIRST super admin (see Admin-CMS.md)
+npm run r2:verify      # live Cloudflare R2 checks (signed upload, public delivery, anonymous writes refused); needs the five R2_* vars, no dev server
+npm run catalog:import -- --dry-run                 # checks "product images" against catalog-products.mjs; changes nothing
+npm run catalog:import -- --stock 100 --hide-demo   # WRITES: uploads to R2, creates/updates products (overwrites their text, price, pictures), hides demo products
 ```
 
-Definition of done for a change: `typecheck`, `lint`, and `build` clean; if you touched SQL or `src/lib/server/**` or `src/app/api/**`, also `db:migrate` + `db:verify` + `api:verify`; if you touched anything under `src/**/admin/**`, `src/app/admin/**` or storefront content, also `admin:verify`.
+Definition of done for a change: `typecheck`, `lint`, and `build` clean; if you touched SQL or `src/lib/server/**` or `src/app/api/**`, also `db:migrate` + `db:verify` + `api:verify`; if you touched anything under `src/**/admin/**`, `src/app/admin/**` or storefront content, also `admin:verify`; if you touched `src/lib/server/r2.ts`, `src/lib/server/admin/media.ts` or the upload route, also `r2:verify` (when R2 credentials are available); if you touched the catalog scripts, `catalog:import -- --dry-run`; if you touched `src/lib/cloudinary.ts` or `product-image.tsx`, check the pictures in a browser. `api:verify` covers only the sandbox gateway, so check Razorpay changes with test keys in a browser as well.
 
 ## Conventions
 
@@ -47,9 +54,14 @@ Definition of done for a change: `typecheck`, `lint`, and `build` clean; if you 
 
 ## Environment notes (this machine)
 
+- `next dev` allows only one server per folder. If `npm run dev -- --port 3457` says "Another next dev server is already running", the user's own server holds the lock: use it (or ask) instead of killing it.
+- `npm run admin:verify` (the always-run authentication section) assumes its temporary super admin is the **only** active super admin. Once the real super admin exists in the database, four checks fail ("last active super admin cannot be suspended", "super admin can suspend a member", and the two suspended-session checks) and the settings/team modules cascade, because the test's own SQL suspends its temporary admin. This is a known test-harness limit, not a regression; run `ONLY=catalog,cms,inventory,orders` for the modules you touched.
 - Windows 11; use PowerShell or Git Bash. Beware shell escaping when writing JS/SQL via heredocs; prefer the Write/Edit tools for files. Ports 3000 and 3100 are often taken by other projects here: run this app on a free port (`npm run dev -- --port 3457`) and pass `BASE_URL` to the verify scripts.
 - The DB is reached through the Supabase **IPv4 session pooler** (direct host is IPv6-only). The password must be URL-encoded in `SUPABASE_DB_URL`; `scripts/db-url.mjs` parses it with verified TLS using `supabase/certs/supabase-prod-ca-2021.crt`. Do not set `rejectUnauthorized: false`.
-- Don't commit or push unless asked. The Admin CMS work is committed on `main`; check `git status` before starting and keep new changes in small commits when asked.
+- There is no separate test database: `.env.local` points at the only Supabase project, and the verify and import scripts write to it. Never rehearse a writing script with faked services and an expected rollback (it committed once). `admin:verify` leaves its `ZZ…` coupons active, one of them ₹50,000 off: delete the ones your run created.
+- `.env.local` normally has `PAYMENT_PROVIDER=razorpay`; if you switch it to `sandbox` for the verify scripts, switch it back.
+- On Next 16.4.2 the first `build`/`dev` run by an agent can stop with `SecurityFatalError` (Next's upgrade notice); run it again. Don't run `next upgrade` without the owner's consent.
+- Don't commit or push unless asked. The Admin CMS work is committed on `main`, and later work may be uncommitted: check `git status` before starting, preserve it (see handover.md) and keep new changes in small commits when asked.
 
 ## Keeping docs current
 

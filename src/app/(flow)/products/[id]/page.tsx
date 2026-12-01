@@ -86,7 +86,6 @@ async function ProductContent({ id }: { id: string }) {
               compareAtPricePaise={product.compareAtPricePaise}
               size="lg"
             />
-            <p className="text-xs text-muted-foreground">Demo price</p>
           </div>
 
           <p className={`flex items-center gap-2 text-sm font-semibold ${stockClass}`}>

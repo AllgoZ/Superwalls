@@ -1,5 +1,6 @@
 import "server-only";
 import { query } from "../db";
+import { isRazorpayConfigured, razorpayGateway } from "./razorpay";
 import { isSandboxEnabled, sandboxGateway } from "./sandbox";
 import type { PaymentGateway, VerifiedPaymentEvent } from "./types";
 
@@ -9,13 +10,13 @@ export type { PaymentGateway, VerifiedPaymentEvent } from "./types";
 /**
  * Gateway registry. `PAYMENT_PROVIDER` selects the adapter.
  *
- * No real provider is wired up yet, so in production this returns null and checkout reports
+ * When the selected adapter isn't fully configured this returns null and checkout reports
  * "payment is not configured" instead of pretending. To add a provider: implement `PaymentGateway`
  * (see ./types.ts), import it here, and map its id below.
  */
 const ADAPTERS: Record<string, () => PaymentGateway | null> = {
   sandbox: () => (isSandboxEnabled() ? sandboxGateway : null),
-  // razorpay: () => (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET ? razorpayGateway : null),
+  razorpay: () => (isRazorpayConfigured() ? razorpayGateway : null),
 };
 
 export function getPaymentGateway(): PaymentGateway | null {

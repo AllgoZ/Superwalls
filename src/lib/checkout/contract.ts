@@ -51,6 +51,25 @@ export const verifyPaymentRequestSchema = z.object({
   signature: z.string().min(1).max(500),
 });
 
+export const razorpaySessionRequestSchema = z.object({
+  providerOrderId: z.string().regex(/^order_[A-Za-z0-9]{1,60}$/),
+  /** Guest access token. Only used to decide whether contact details may be prefilled. */
+  token: z.string().min(20).max(100).optional(),
+});
+
+/** What the Razorpay pay page needs to open the checkout. The amount is the server's; the key id is public. */
+export interface RazorpaySessionResponse {
+  keyId: string;
+  providerOrderId: string;
+  orderNumber: string;
+  amountPaise: number;
+  currency: string;
+  /** False once the order is paid or cancelled: the page then goes straight to the status screen. */
+  payable: boolean;
+  /** Only for the order's owner (signed in, or holding the guest token). */
+  prefill?: { name: string; email: string; contact: string };
+}
+
 /** What the browser must do next to take the customer's payment. */
 export type PaymentAction = { kind: "redirect"; url: string };
 

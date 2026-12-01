@@ -12,12 +12,15 @@
     "typecheck": "tsc --noEmit",
     "api:verify": "node scripts/api-verify.mjs",
     "admin:bootstrap": "node scripts/admin-bootstrap.mjs",
-    "admin:verify": "node scripts/admin-verify.mjs"
+    "admin:verify": "node scripts/admin-verify.mjs",
+    "r2:verify": "node scripts/r2-verify.mjs",
+    "catalog:import": "node scripts/catalog-import.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@hookform/resolvers": "^5.9.2",
     "@supabase/supabase-js": "^2.118.0",
+    "aws4fetch": "^1.0.20",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.0",

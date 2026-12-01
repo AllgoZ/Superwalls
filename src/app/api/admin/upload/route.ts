@@ -2,12 +2,11 @@ import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { ADMIN_ACCESS_COOKIE } from "@/lib/admin/cookies";
 import type { Permission } from "@/lib/admin/permissions";
-import { supabaseConfig } from "@/lib/server/auth";
 import { ApiError } from "@/lib/server/errors";
 import { enforceRateLimit, handle, json } from "@/lib/server/http";
 import { assertSameOrigin } from "@/lib/server/admin/op";
 import { writeAudit } from "@/lib/server/admin/audit";
-import { CATALOG_BUCKET, MAX_UPLOAD_BYTES, UPLOAD_FOLDERS, publicCatalogPrefix, sniffImage, type UploadFolder } from "@/lib/server/admin/media";
+import { MAX_UPLOAD_BYTES, UPLOAD_FOLDERS, sniffImage, storeImage, type UploadFolder } from "@/lib/server/admin/media";
 import { requireAdminApi } from "@/lib/server/admin/session";
 
 const FOLDER_PERMISSION: Record<UploadFolder, Permission> = {
@@ -18,9 +17,9 @@ const FOLDER_PERMISSION: Record<UploadFolder, Permission> = {
 };
 
 /**
- * Image upload. The file is validated here (size, real image bytes), then written to Storage with the ADMIN'S OWN
- * session token: Storage's row-level policy `catalog_staff_insert` is the second, independent gate.
- * There is no service-role key anywhere in this flow.
+ * Image upload. The file is validated here (permission, size, real image bytes) and then handed to `storeImage`,
+ * which writes it to Cloudflare R2 (when configured) or to Supabase Storage. The returned public URL is what the
+ * admin forms save into Supabase. With R2 this route's permission check is the only write gate, so keep it first.
  */
 export async function POST(request: Request) {
   return handle(async () => {
@@ -43,31 +42,12 @@ export async function POST(request: Request) {
     const type = sniffImage(bytes);
     if (!type) throw new ApiError("VALIDATION", "Only JPEG, PNG or WebP images can be uploaded.");
 
-    const token = (await cookies()).get(ADMIN_ACCESS_COOKIE)?.value;
-    const prefix = publicCatalogPrefix();
-    if (!token || !prefix) throw new ApiError("UNAUTHENTICATED", "Please sign in again.");
-
     const year = new Date().getUTCFullYear();
     const path = `${folder}/${year}/${randomUUID()}.${type.ext}`;
-    const { url, key } = supabaseConfig();
-    const response = await fetch(`${url}/storage/v1/object/${CATALOG_BUCKET}/${path}`, {
-      method: "POST",
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${token}`,
-        "Content-Type": type.mime,
-        "x-upsert": "false",
-        "cache-control": "max-age=31536000",
-      },
-      body: bytes,
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      console.error("[upload] storage rejected the upload:", response.status);
-      throw new ApiError(response.status === 401 || response.status === 403 ? "FORBIDDEN" : "INTERNAL", "The image couldn't be saved. Please try again.");
-    }
+    const adminToken = (await cookies()).get(ADMIN_ACCESS_COOKIE)?.value ?? null;
+    const url = await storeImage({ path, type, bytes, adminToken });
 
     await writeAudit(admin, { action: "media.upload", entityType: "media", entityId: path, summary: `Uploaded ${folder} image`, metadata: { bytes: file.size, type: type.mime } });
-    return json({ data: { url: `${prefix}${path}`, path } });
+    return json({ data: { url, path } });
   });
 }

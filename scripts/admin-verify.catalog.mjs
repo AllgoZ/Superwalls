@@ -143,8 +143,22 @@ section("Categories");
 
 section("Image upload");
 {
+  // New uploads go to Cloudflare R2 when the server has R2 credentials, otherwise to Supabase Storage (legacy).
+  const r2Public = (process.env.R2_PUBLIC_URL || globalThis.__adminVerify.env.R2_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+  const r2Mode = Boolean(process.env.R2_ACCESS_KEY_ID || globalThis.__adminVerify.env.R2_ACCESS_KEY_ID);
+  const expectedPrefix = r2Mode ? `${r2Public}/products/` : `${SUPABASE_URL}/storage/v1/object/public/catalog/products/`;
+  console.log(`  (upload target under test: ${r2Mode ? "Cloudflare R2" : "Supabase Storage"})`);
   const ok = await upload(manager);
-  check("manager can upload a PNG", ok.status === 200 && ok.json?.data?.url?.includes("/storage/v1/object/public/catalog/products/"), ok.text.slice(0, 200));
+  check("manager can upload a PNG", ok.status === 200 && ok.json?.data?.url?.startsWith(expectedPrefix), ok.text.slice(0, 200));
+  if (r2Mode && r2Public) {
+    check("the returned URL is an R2 public URL, not Supabase", ok.status === 200 && !ok.json.data.url.includes("/storage/v1/"));
+    const bad = (src) => call(manager, "products.create", product(slug("pu"), { images: [{ src, alt: "" }] }));
+    check("an R2 URL with a path traversal is refused", (await bad(`${r2Public}/products/2026/../../x.png`)).status === 400);
+    check("an R2 URL with a query string is refused", (await bad(`${r2Public}/products/2026/x.png?a=1`)).status === 400);
+    check("an R2 URL with an encoded slash is refused", (await bad(`${r2Public}/products/2026%2f..%2fx.png`)).status === 400);
+    check("a look-alike host that starts with the R2 host is refused", (await bad(`${r2Public}.evil.example/x.png`)).status === 400);
+    check("a bare R2 base URL (no object) is refused", (await bad(`${r2Public}/`)).status === 400);
+  }
   if (ok.status === 200) {
     const fetched = await fetch(ok.json.data.url);
     check("the uploaded image is publicly readable", fetched.status === 200 && (fetched.headers.get("content-type") ?? "").startsWith("image/"));

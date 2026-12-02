@@ -4,10 +4,11 @@ import { ProductCardSkeleton } from "@/components/common/states";
 import { Hero } from "@/components/shop/hero";
 import { HeroBanners } from "@/components/shop/hero-banners";
 import { BrandIntro, FeatureStrip, PromoStrip, SiteFooter, SupportCallout } from "@/components/shop/home-sections";
+import { CatalogueSeed } from "@/components/shop/catalogue-seed";
 import { ProductCard } from "@/components/shop/product-card";
 import { resolveSupport } from "@/lib/config/support";
 import { getActiveCategories, getHomeBanners, getPublicSettings, getVisibleSections, type PublicCategory, type PublicSection } from "@/lib/server/content";
-import { getProducts } from "@/lib/services/products";
+import { getCatalogue } from "@/lib/server/catalogue";
 import { cn } from "@/lib/utils";
 
 function CategoryChips({ categories, active }: { categories: PublicCategory[]; active?: string }) {
@@ -45,12 +46,13 @@ async function ProductsSection({
   const { category: requested } = await searchParams;
   const slug = typeof requested === "string" ? requested : undefined;
   const selected = categories.find((category) => category.slug === slug);
-  const all = await getProducts();
+  const all = await getCatalogue();
   const products = selected ? all.filter((product) => product.categoryId === selected.id) : all;
   const featuredProducts = featured && !selected ? all.filter((product) => product.isFeatured) : [];
 
   return (
     <>
+      <CatalogueSeed products={all} />
       <CategoryChips categories={categories} active={selected?.slug} />
       <div className="space-y-8">
         {featured && featuredProducts.length > 0 ? (

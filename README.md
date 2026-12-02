@@ -114,6 +114,10 @@ The response to a guest checkout contains a one-time **tracking token**. The bro
 
 Sign up / log in (Supabase Auth, email + password, email verification on). At checkout the name, mobile and saved addresses are prefilled, the order keeps the account's email (nothing is asked), and a saved-address picker is shown. Order history is read straight from Postgres under RLS.
 
+### Product page, cart and speed
+
+The product page has a swipeable gallery (native scroll-snap), a "You may also like" swipe row, and a quantity selector that **is** the cart: + adds, - removes, 0 takes the product out, instantly and with no toast. The cart stepper also reaches 0 (with Undo). The storefront catalogue shown on the home page, product page and related row is cached for about a minute (tag `products`, refreshed at once by admin edits), so stock can look up to a minute old; checkout still checks real stock. Judge speed on `npm run build && npm start`, not `npm run dev` (which compiles pages on demand).
+
 ### What checkout asks for
 
 Only four things are required: **mobile number, PIN code, city and state**. Name, house/street, area and delivery instructions are shown as optional fields (a missing name is stored as "Customer"). **No email is collected**. The 1-2-3 progress sits in the page header. A leftover "you started a payment" notice is shown only while the server says that order still awaits payment; a paid or cancelled order is forgotten (and a paid one empties its basket). A guest is identified by the mobile number (the server stores a stable `<mobile>@guest.invalid` identity, which also drives the coupon "once per customer" rule and is never shown to the customer or sent to Razorpay). An order is **placed only when the server has verified the payment**; the status page and "My Orders" show success only for a paid order that reached `placed` or later. A paid order that was cancelled (sold out while paying) shows a refund notice instead. "My Orders" lists paid and refunded orders plus the newest unpaid one that can still be paid; failed and abandoned attempts are not listed.

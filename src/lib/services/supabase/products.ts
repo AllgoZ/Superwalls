@@ -3,10 +3,10 @@ import { ServiceError } from "../errors";
 import type { ProductsRepository } from "../contracts";
 import { requireClient } from "./client";
 
-const COLUMNS =
+export const PRODUCT_COLUMNS =
   "id,name,tagline,description,price_paise,compare_at_price_paise,unit,images,stock,stock_reserved,is_demo,is_featured,category_id,seo_title,seo_description";
 
-interface ProductRow {
+export interface ProductRow {
   id: string;
   name: string;
   tagline: string;
@@ -24,7 +24,7 @@ interface ProductRow {
   seo_description: string;
 }
 
-function toProduct(row: ProductRow): Product {
+export function toProduct(row: ProductRow): Product {
   return {
     id: row.id,
     name: row.name,
@@ -46,13 +46,13 @@ function toProduct(row: ProductRow): Product {
 
 export const supabaseProducts: ProductsRepository = {
   async list() {
-    const { data, error } = await requireClient().from("products").select(COLUMNS).eq("is_active", true).order("sort_order");
+    const { data, error } = await requireClient().from("products").select(PRODUCT_COLUMNS).eq("is_active", true).order("sort_order");
     if (error) throw new ServiceError("UNKNOWN", "We couldn't load products right now.");
     return (data as ProductRow[]).map(toProduct);
   },
 
   async getById(id) {
-    const { data, error } = await requireClient().from("products").select(COLUMNS).eq("id", id).eq("is_active", true).maybeSingle();
+    const { data, error } = await requireClient().from("products").select(PRODUCT_COLUMNS).eq("id", id).eq("is_active", true).maybeSingle();
     if (error) throw new ServiceError("UNKNOWN", "We couldn't load this product right now.");
     return data ? toProduct(data as ProductRow) : null;
   },

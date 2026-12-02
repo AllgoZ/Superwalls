@@ -8,13 +8,14 @@ import { DemoTag } from "@/components/common/status-badge";
 import { MobileTopBar } from "@/components/layout/mobile-top-bar";
 import { ProductGallery } from "@/components/shop/product-gallery";
 import { PurchasePanel } from "@/components/shop/purchase-panel";
+import { RelatedProducts } from "@/components/shop/related-products";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getStockState } from "@/lib/commerce/pricing";
-import { getProductById } from "@/lib/services/products";
+import { getCatalogueProduct } from "@/lib/server/catalogue";
 
 export async function generateMetadata({ params }: PageProps<"/products/[id]">): Promise<Metadata> {
   const { id } = await params;
-  const product = await getProductById(id);
+  const product = await getCatalogueProduct(id);
   if (!product) return { title: "Product not found" };
   return {
     title: product.seoTitle || product.name,
@@ -47,7 +48,7 @@ export default function ProductPage({ params }: PageProps<"/products/[id]">) {
 }
 
 async function ProductContent({ id }: { id: string }) {
-  const product = await getProductById(id);
+  const product = await getCatalogueProduct(id);
   if (!product) notFound();
 
   const stock = getStockState(product);
@@ -61,7 +62,7 @@ async function ProductContent({ id }: { id: string }) {
   return (
     <>
       <MobileTopBar title={product.name} backHref="/#products" backLabel="Back to products" />
-      <div className="mx-auto max-w-6xl pb-32 md:grid md:grid-cols-2 md:gap-10 md:px-6 md:pt-8 md:pb-0">
+      <div className="mx-auto max-w-6xl pb-32 md:grid md:grid-cols-2 md:gap-x-10 md:gap-y-12 md:px-6 md:pt-8 md:pb-12">
         <div className="md:col-span-2">
           <Link
             href="/#products"
@@ -110,6 +111,10 @@ async function ProductContent({ id }: { id: string }) {
 
           <PurchasePanel product={product} />
         </div>
+
+        <Suspense fallback={null}>
+          <RelatedProducts product={product} />
+        </Suspense>
       </div>
     </>
   );

@@ -123,6 +123,13 @@ Lock order everywhere: **products (by id) → orders → payments → reservatio
 - **`/api/payments/verify`**: for gateways that hand a signed proof back through the browser (e.g. Razorpay's `razorpay_signature`). It re-verifies with the adapter and applies the same idempotent `finalize_payment`; the redirect alone is never trusted.
 - **Retry** (`/api/orders/retry-payment`): same order, new or resumed attempt, hold refreshed. Parallel retries cannot create two live attempts (partial unique index).
 
+### 5.2b Storefront catalogue and performance (2026-12-02)
+
+- Server pages read one cached catalogue (`src/lib/server/catalogue.ts`: `"use cache"`, tag `products`, `revalidate: 60`, direct `pg` read with the same `is_active` predicate as RLS, falling back to the service layer). Home grid, product page, metadata and the related row share it; admin ops that `revalidateTag("products")` now actually refresh it. Order-driven stock changes show after the entry refreshes (display only).
+- Browser pages (cart, Buy Now) use `src/lib/services/products.ts`: shared in-flight request, 30 s memory, a saved snapshot (`sw-catalogue`, 6 h) shown immediately and refreshed in the background (`emitDataChange` when different), primed by the home page (`CatalogueSeed`). `CartHydrator` only fetches when the cart has items and after idle.
+- Gallery and related row are native scroll-snap rows. Scrollers that contain absolutely positioned (`sr-only`) descendants must be `relative`, or those descendants stretch the whole page sideways on small phones.
+- Quantity on the product page is bound to the cart store: `addItem` for the first unit (`setQuantity` only updates existing lines), `setQuantity` after.
+
 ### 5.3 Guest tracking and claim
 
 - Identity without email (2026-12-02): checkout collects no email. A guest's `orders.customer_email` is the derived `<mobile>@guest.invalid` (`src/lib/guest-identity.ts`; `.invalid` is undeliverable), so the NOT NULL column, the coupon per-customer limit and the admin guest grouping keep working, keyed on the mobile number. The Razorpay prefill omits it. An optional valid `email` in the request is still accepted. Success rule on the client: `isOrderPlaced` = payment `paid` AND status on the fulfilment timeline; a paid-but-cancelled order shows a refund notice and never the confirmation. Claiming by verified email no longer matches new guest orders (the token path still works); a phone-based claim is the planned replacement.

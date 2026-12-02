@@ -25,8 +25,8 @@ export function QuantityStepper({
   className,
 }: QuantityStepperProps) {
   const buttonClass = cn(
-    "flex items-center justify-center rounded-lg text-brand-blue transition-colors hover:bg-brand-blue-soft disabled:pointer-events-none disabled:opacity-40",
-    size === "lg" ? "size-11" : "size-9",
+    "flex touch-manipulation items-center justify-center rounded-lg text-brand-blue transition-colors hover:bg-brand-blue-soft active:bg-brand-blue-soft disabled:pointer-events-none disabled:opacity-40",
+    size === "lg" ? "size-10 min-[360px]:size-11" : "size-9",
   );
 
   return (
@@ -50,7 +50,7 @@ export function QuantityStepper({
       <output
         aria-live="polite"
         className={cn(
-          "min-w-8 text-center font-semibold text-ink tabular-nums",
+          "min-w-7 text-center font-semibold text-ink tabular-nums min-[360px]:min-w-8",
           size === "lg" ? "text-base" : "text-sm",
         )}
       >

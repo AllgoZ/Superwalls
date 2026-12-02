@@ -23,16 +23,17 @@ function CartLineItem({ line }: { line: CartLine }) {
   const max = maxQuantityFor(product);
   const image = product.images[0];
 
-  function handleRemove() {
+  // The undo restores the quantity the line had when it was removed (a stepper hitting 0 passes through 1).
+  function handleRemove(restoreQuantity = quantity) {
     removeItem(product.id);
     toast(`${product.name} removed`, {
-      action: { label: "Undo", onClick: () => addItem(product.id, max, quantity) },
+      action: { label: "Undo", onClick: () => addItem(product.id, max, restoreQuantity) },
     });
   }
 
   return (
     <li className="flex gap-3 rounded-2xl border bg-white p-3">
-      <Link href={`/products/${product.id}`} className="w-20 shrink-0 self-start sm:w-24">
+      <Link href={`/products/${product.id}`} className="w-16 shrink-0 self-start min-[320px]:w-20 sm:w-24">
         <ProductImage
           src={image?.src}
           alt={image?.alt ?? product.name}
@@ -55,20 +56,20 @@ function CartLineItem({ line }: { line: CartLine }) {
         <div className="mt-auto flex items-center justify-between gap-2">
           <QuantityStepper
             value={quantity}
-            min={1}
+            min={0}
             max={max}
             label={product.name}
-            onChange={(next) => setQuantity(product.id, next, max)}
+            onChange={(next) => (next === 0 ? handleRemove(1) : setQuantity(product.id, next, max))}
           />
           <Button
             variant="ghost"
             size="sm"
-            onClick={handleRemove}
+            onClick={() => handleRemove()}
             aria-label={`Remove ${product.name} from cart`}
-            className="text-muted-foreground hover:text-danger"
+            className="shrink-0 px-2 text-muted-foreground hover:text-danger min-[400px]:px-3"
           >
             <Trash2 aria-hidden />
-            Remove
+            <span className="hidden min-[400px]:inline">Remove</span>
           </Button>
         </div>
         {quantity >= max ? (

@@ -66,11 +66,11 @@ export function ConfirmationStep({ order }: { order: Order }) {
       <div className="flex flex-col gap-3 sm:flex-row">
         <Link
           href={isGuest ? `/track?o=${encodeURIComponent(order.orderNumber)}` : `/orders/${encodeURIComponent(order.orderNumber)}`}
-          className={`${buttonVariants({ size: "lg" })} flex-1`}
+          className={`${buttonVariants({ size: "lg" })} w-full sm:flex-1`}
         >
           Track this order
         </Link>
-        <Link href="/" className={`${buttonVariants({ size: "lg", variant: "outline" })} flex-1`}>
+        <Link href="/" className={`${buttonVariants({ size: "lg", variant: "outline" })} w-full sm:flex-1`}>
           Continue Shopping
         </Link>
       </div>

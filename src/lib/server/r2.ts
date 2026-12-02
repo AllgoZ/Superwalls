@@ -109,20 +109,29 @@ export async function putR2Object(key: string, body: Uint8Array<ArrayBuffer>, co
     response = await client.fetch(url, {
       method: "PUT",
       // Signing the real body hash (not UNSIGNED-PAYLOAD) lets R2 reject an upload that was corrupted in transit.
-      headers: { "Content-Type": contentType, "Cache-Control": IMMUTABLE, "X-Amz-Content-Sha256": createHash("sha256").update(body).digest("hex") },
+      // R2 refuses chunked uploads (411 MissingContentLength), and inside Next.js the body can be streamed, so the length is declared.
+      headers: {
+        "Content-Type": contentType,
+        "Content-Length": String(body.byteLength),
+        "Cache-Control": IMMUTABLE,
+        "X-Amz-Content-Sha256": createHash("sha256").update(body).digest("hex"),
+      },
       body,
       cache: "no-store",
       signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
     });
   } catch (error) {
-    console.error("[r2] upload request failed:", error instanceof Error ? error.name : "unknown");
-    throw new ApiError("INTERNAL", "The image couldn't be saved. Please try again.");
+    const reason = error instanceof Error ? error.name : "unknown";
+    console.error("[r2] upload request failed:", reason);
+    // Shown to the signed-in admin only (this route is permission-gated): a short, secret-free hint for the owner.
+    throw new ApiError("INTERNAL", `The image couldn't be saved (could not reach storage: ${reason}). Please try again.`);
   }
   if (!response.ok) {
     // Cloudflare's error body carries a stable code (AccessDenied, SignatureDoesNotMatch, NoSuchBucket); it holds no secrets.
     const code = (await response.text().catch(() => "")).match(/<Code>([^<]{1,60})<\/Code>/)?.[1] ?? "";
     console.error("[r2] storage rejected the upload:", response.status, code);
-    throw new ApiError("INTERNAL", "The image couldn't be saved. Please try again.");
+    // Common codes: AccessDenied / InvalidAccessKeyId / SignatureDoesNotMatch (wrong key or secret), NoSuchBucket (wrong bucket or endpoint).
+    throw new ApiError("INTERNAL", `The image couldn't be saved (storage answered ${response.status}${code ? ` ${code}` : ""}). Check the R2 settings, then try again.`);
   }
   return `${prefix}${key}`;
 }

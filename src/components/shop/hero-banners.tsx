@@ -33,7 +33,7 @@ export function HeroBanners({ banners }: { banners: PublicBanner[] }) {
           const mobile = banner.mobileImageUrl ?? banner.desktopImageUrl;
           const Heading = index === 0 ? "h1" : "h2";
           return (
-            <li key={banner.id} className="relative aspect-[4/3] w-full shrink-0 snap-center overflow-hidden rounded-3xl bg-brand-blue sm:aspect-[16/7] md:aspect-[16/5]">
+            <li key={banner.id} className="relative aspect-[3/2] w-full shrink-0 snap-center overflow-hidden rounded-3xl bg-brand-blue sm:aspect-[16/7] md:aspect-[16/5]">
               {mobile ? <Image src={mobile} alt="" fill sizes="100vw" priority={index === 0} className="object-cover md:hidden" /> : null}
               {desktop ? <Image src={desktop} alt="" fill sizes="(min-width: 1152px) 1152px, 100vw" priority={index === 0} className="hidden object-cover md:block" /> : null}
               <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/55 via-black/10 to-transparent p-5 text-white sm:p-8 md:justify-center md:bg-gradient-to-r md:from-black/50 md:to-transparent">

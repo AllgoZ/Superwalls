@@ -60,7 +60,7 @@ export function GuestAccountPrompt({ order }: { order: Order }) {
         </div>
       ) : null}
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Link href={`/signup?next=${encodeURIComponent("/orders")}`} className={`${buttonVariants({ variant: "accent" })} flex-1`}>
+        <Link href={`/signup?next=${encodeURIComponent("/orders")}`} className={`${buttonVariants({ variant: "accent", size: "lg" })} w-full sm:flex-1`}>
           <UserPlus aria-hidden />
           Create an account (optional)
         </Link>

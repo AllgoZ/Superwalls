@@ -128,11 +128,11 @@ export function ProfileView() {
             </div>
             {dataSource.mode === "supabase" ? (
               <div className="flex flex-col gap-2 sm:flex-row">
-                <Link href="/login?next=%2Fprofile" className={`${buttonVariants({ size: "lg" })} flex-1`}>
+                <Link href="/login?next=%2Fprofile" className={`${buttonVariants({ size: "lg" })} w-full sm:flex-1`}>
                   <LogIn aria-hidden />
                   Log in
                 </Link>
-                <Link href="/signup?next=%2Fprofile" className={`${buttonVariants({ size: "lg", variant: "outline" })} flex-1`}>
+                <Link href="/signup?next=%2Fprofile" className={`${buttonVariants({ size: "lg", variant: "outline" })} w-full sm:flex-1`}>
                   <UserPlus aria-hidden />
                   Create account
                 </Link>

@@ -24,7 +24,7 @@ export function Hero({ heading, subtitle, ctaLabel, ctaHref }: HeroContent) {
   const cta = ctaLabel ?? "Shop Products";
   return (
     <section aria-labelledby="hero-heading" className="px-4 pt-4 sm:px-6 md:pt-8">
-      <div className="relative mx-auto max-w-6xl overflow-hidden rounded-3xl bg-brand-blue px-5 py-7 text-white sm:px-10 sm:py-12 md:py-16">
+      <div className="relative mx-auto max-w-6xl overflow-hidden rounded-3xl bg-brand-blue px-5 py-5 text-white sm:px-10 sm:py-12 md:py-16">
         <Sparkle className="absolute -top-2 right-6 size-16 opacity-90 sm:right-24 sm:size-24 md:right-8 md:size-20" />
         <Sparkle className="absolute right-20 bottom-5 size-8 opacity-90 sm:right-48 sm:bottom-10 sm:size-12" />
         <Sparkle className="absolute right-3 bottom-14 size-5 opacity-60 sm:right-10 sm:size-7" />
@@ -40,15 +40,15 @@ export function Hero({ heading, subtitle, ctaLabel, ctaHref }: HeroContent) {
           <Greeting />
           <h1
             id="hero-heading"
-            className="mt-2 text-[1.75rem] leading-tight font-extrabold tracking-tight sm:text-4xl md:text-5xl"
+            className="mt-1 text-2xl leading-tight font-extrabold tracking-tight sm:mt-2 sm:text-4xl md:text-5xl"
           >
             {heading || "A cleaner home starts here."}
           </h1>
-          <p className="mt-3 text-sm text-white/90 sm:text-base">
+          <p className="mt-2 text-sm text-white/90 sm:mt-3 sm:text-base">
             {subtitle || `${siteConfig.tagline}. Pick your essentials and order in a few taps.`}
           </p>
           {cta ? (
-            <a href={ctaHref || "#products"} className={cn(buttonVariants({ variant: "accent", size: "lg" }), "mt-6")}>
+            <a href={ctaHref || "#products"} className={cn(buttonVariants({ variant: "accent", size: "lg" }), "mt-4 sm:mt-6")}>
               {cta}
             </a>
           ) : null}

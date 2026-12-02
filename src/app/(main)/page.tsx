@@ -15,7 +15,7 @@ function CategoryChips({ categories, active }: { categories: PublicCategory[]; a
   if (categories.length === 0) return null;
   const chip = "shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-semibold transition-colors";
   return (
-    <nav aria-label="Product categories" className="-mx-1 mb-4 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+    <nav aria-label="Product categories" className="-mx-1 mb-4 hidden gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] md:flex">
       <Link href="/#products" aria-current={!active ? "true" : undefined} className={cn(chip, !active ? "border-brand-blue bg-brand-blue text-white" : "bg-white text-ink hover:border-brand-blue")}>
         All
       </Link>
@@ -106,9 +106,9 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
         <Hero heading={hero.title} subtitle={hero.body} ctaLabel={hero.ctaLabel} ctaHref={hero.ctaHref} />
       ) : null}
 
-      <section id="products" aria-labelledby="products-heading" className="scroll-mt-header px-4 sm:px-6">
+      <section id="products" aria-labelledby="products-heading" className="scroll-mt-header -mt-3 px-4 sm:px-6 md:mt-0">
         <div className="mx-auto max-w-6xl">
-          <div className="mb-4 flex items-end justify-between gap-3">
+          <div className="sr-only md:not-sr-only md:mb-4 md:flex md:items-end md:justify-between md:gap-3">
             <h2 id="products-heading" className="text-xl font-extrabold text-ink md:text-2xl">
               Our Products
             </h2>

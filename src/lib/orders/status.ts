@@ -1,4 +1,4 @@
-import type { OrderStatus, PaymentStatus } from "@/lib/types";
+import type { Order, OrderStatus, PaymentStatus } from "@/lib/types";
 
 /**
  * Central place for order/payment status wording and ordering. Fulfilment status and payment
@@ -62,6 +62,29 @@ export const ORDER_TIMELINE: readonly OrderStatus[] = [
   "out_for_delivery",
   "delivered",
 ];
+
+/**
+ * The one rule for "this order is placed": the payment is verified as paid AND the order reached the fulfilment
+ * timeline. A paid order that was cancelled afterwards (sold out while the customer paid) is NOT placed.
+ */
+export function isOrderPlaced(order: { status: OrderStatus; paymentStatus: PaymentStatus }): boolean {
+  return order.paymentStatus === "paid" && ORDER_TIMELINE.includes(order.status);
+}
+
+/** The date line for an order. An unpaid attempt is never described as "placed". */
+export function orderDateLabel(order: Pick<Order, "status" | "paymentStatus" | "placedAt" | "createdAt">): { label: string; at: string } {
+  if (isOrderPlaced(order)) return { label: "Placed on", at: order.placedAt ?? order.createdAt };
+  if (order.status === "pending_payment") return { label: "Payment pending since", at: order.createdAt };
+  return { label: "Started on", at: order.createdAt };
+}
+
+/** Customer-facing explanation of where the order stands, including the paid-but-cancelled case. */
+export function orderDescription(order: Pick<Order, "status" | "paymentStatus">): string {
+  if (order.status === "cancelled" && order.paymentStatus === "paid") {
+    return "We couldn't complete this order after your payment. It will be refunded in full.";
+  }
+  return ORDER_STATUS_META[order.status].description;
+}
 
 export function isOrderActive(status: OrderStatus): boolean {
   return status !== "delivered" && status !== "cancelled";

@@ -32,6 +32,7 @@ export function RazorpayPay({ providerOrderId, orderNumber }: { providerOrderId:
   const [info, setInfo] = useState<RazorpaySessionResponse | "unavailable" | null>(null);
   const [script, setScript] = useState<"loading" | "ready" | "failed">("loading");
   const [verifying, setVerifying] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
   const opened = useRef(false);
   const router = useRouter();
   const statusUrl = `/checkout/return?order=${encodeURIComponent(orderNumber)}`;
@@ -61,6 +62,7 @@ export function RazorpayPay({ providerOrderId, orderNumber }: { providerOrderId:
 
   const openCheckout = useCallback(() => {
     if (!session || !window.Razorpay) return;
+    setDismissed(false);
     new window.Razorpay({
       key: session.keyId,
       order_id: session.providerOrderId,
@@ -70,6 +72,7 @@ export function RazorpayPay({ providerOrderId, orderNumber }: { providerOrderId:
       description: `Order ${session.orderNumber}`,
       prefill: session.prefill,
       theme: { color: "#0654B4" },
+      modal: { ondismiss: () => setDismissed(true) },
       handler: async (result: CheckoutResult) => {
         setVerifying(true);
         try {
@@ -121,6 +124,11 @@ export function RazorpayPay({ providerOrderId, orderNumber }: { providerOrderId:
             <p className="text-sm text-muted-foreground">Order {session.orderNumber}</p>
             <p className="text-3xl font-extrabold tabular-nums text-ink">{formatINR(session.amountPaise)}</p>
           </div>
+          {dismissed && !verifying ? (
+            <p role="status" className="rounded-xl bg-brand-yellow-soft px-3 py-2.5 text-sm text-ink">
+              Payment not completed. Nothing was charged. You can try again below.
+            </p>
+          ) : null}
           <div className="flex flex-col gap-2">
             <Button size="lg" onClick={openCheckout} disabled={script !== "ready" || verifying} aria-busy={verifying}>
               {verifying || script !== "ready" ? <Loader2 className="animate-spin" aria-hidden /> : <Lock aria-hidden />}

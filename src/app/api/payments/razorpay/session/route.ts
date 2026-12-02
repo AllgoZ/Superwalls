@@ -5,6 +5,7 @@ import { queryOne } from "@/lib/server/db";
 import { ApiError } from "@/lib/server/errors";
 import { clientIp, enforceRateLimit, handle, json, readJson } from "@/lib/server/http";
 import { getGatewayById } from "@/lib/server/payments";
+import { FALLBACK_CUSTOMER_NAME, isPlaceholderEmail } from "@/lib/guest-identity";
 import { RAZORPAY_ID, razorpayKeyId } from "@/lib/server/payments/razorpay";
 
 /** Contact details are personal: an unproven caller can still pay, but gets no prefill. */
@@ -52,7 +53,13 @@ export function POST(request: Request) {
       currency: row.currency,
       payable: row.order_status === "pending_payment" && row.payment_status !== "paid",
       // Checkout validates mobiles as 10-digit Indian numbers; Razorpay expects the country code.
-      prefill: owner ? { name: row.customer_name, email: row.customer_email, contact: `+91${row.customer_phone}` } : undefined,
+      prefill: owner
+        ? {
+            name: row.customer_name === FALLBACK_CUSTOMER_NAME ? "" : row.customer_name,
+            email: isPlaceholderEmail(row.customer_email) ? undefined : row.customer_email,
+            contact: `+91${row.customer_phone}`,
+          }
+        : undefined,
     };
     return json(response);
   });

@@ -24,7 +24,6 @@ interface ReviewStepProps {
   lines: CartLine[];
   totals: CartTotals;
   address: AddressFields;
-  email: string;
   /** Only registered customers can keep a saved address. */
   canSaveAddress: boolean;
   saveAddress: boolean;
@@ -44,7 +43,6 @@ export function ReviewStep({
   lines,
   totals,
   address,
-  email,
   canSaveAddress,
   saveAddress,
   onSaveAddressChange,
@@ -61,72 +59,28 @@ export function ReviewStep({
   const notConfigured = error?.code === "PAYMENT_NOT_CONFIGURED" || error?.code === "BACKEND_NOT_CONFIGURED";
 
   return (
-    <div className="space-y-5 pb-40 md:grid md:grid-cols-[1fr_22rem] md:items-start md:gap-8 md:space-y-0 md:pb-0">
-      <div className="space-y-5">
-        <section aria-labelledby="items-heading" className="rounded-2xl border bg-white p-4">
-          <h2 id="items-heading" className="mb-3 text-base font-bold text-ink">
-            Your items
-          </h2>
-          <ul className="divide-y">
-            {lines.map(({ product, quantity, lineTotalPaise }) => (
-              <li key={product.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-                <ProductImage src={product.images[0]?.src} alt="" sizes="56px" className="w-14 shrink-0 rounded-lg" />
-                <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 text-sm font-semibold text-ink">{product.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    Qty {quantity} × {formatINR(product.pricePaise)}
-                  </p>
-                </div>
-                <p className="text-sm font-bold tabular-nums text-ink">{formatINR(lineTotalPaise)}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
+    <div className="space-y-5 pb-40 md:grid md:grid-cols-[1fr_22rem] md:items-start md:gap-x-8 md:gap-y-5 md:space-y-0 md:pb-0">
+      <section aria-labelledby="items-heading" className="rounded-2xl border bg-white p-4 md:col-start-1 md:row-start-1">
+        <h2 id="items-heading" className="mb-3 text-base font-bold text-ink">
+          Your items
+        </h2>
+        <ul className="divide-y">
+          {lines.map(({ product, quantity, lineTotalPaise }) => (
+            <li key={product.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+              <ProductImage src={product.images[0]?.src} alt="" sizes="56px" className="w-14 shrink-0 rounded-lg" />
+              <div className="min-w-0 flex-1">
+                <p className="line-clamp-2 text-sm font-semibold text-ink">{product.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  Qty {quantity} × {formatINR(product.pricePaise)}
+                </p>
+              </div>
+              <p className="text-sm font-bold tabular-nums text-ink">{formatINR(lineTotalPaise)}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
 
-        <section aria-labelledby="address-heading" className="rounded-2xl border bg-white p-4">
-          <div className="mb-2 flex items-center justify-between">
-            <h2 id="address-heading" className="text-base font-bold text-ink">
-              Delivering to
-            </h2>
-            <Button variant="ghost" size="sm" onClick={onEditAddress} disabled={busy} className="text-brand-blue">
-              <Pencil aria-hidden />
-              Edit
-              <span className="sr-only"> delivery details</span>
-            </Button>
-          </div>
-          <AddressBlock address={address} />
-          <p className="mt-2 text-sm text-muted-foreground">Confirmation to {email}</p>
-          {canSaveAddress ? (
-            <div className="mt-3 flex items-center gap-2.5">
-              <Checkbox
-                id="save-address"
-                checked={saveAddress}
-                onCheckedChange={(checked) => onSaveAddressChange(checked === true)}
-              />
-              <Label htmlFor="save-address" className="text-sm text-ink">
-                Save this address for next time
-              </Label>
-            </div>
-          ) : null}
-        </section>
-
-        <section aria-labelledby="payment-heading" className="rounded-2xl border bg-white p-4">
-          <h2 id="payment-heading" className="mb-2 text-base font-bold text-ink">
-            Payment
-          </h2>
-          <div className="flex items-start gap-3 rounded-xl border border-brand-blue bg-brand-blue-soft/50 p-3.5">
-            <ShieldCheck className="mt-0.5 size-5 shrink-0 text-brand-blue" aria-hidden />
-            <div>
-              <p className="text-sm font-semibold text-ink">Pay online (UPI / cards / netbanking)</p>
-              <p className="text-xs text-muted-foreground">
-                You&apos;ll complete payment on a secure page. Your order is confirmed only after we verify the payment.
-              </p>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <aside aria-label="Order total" className="rounded-2xl border bg-white p-4 md:sticky md:top-24">
+      <aside aria-label="Order total" className="rounded-2xl border bg-white p-4 md:sticky md:top-24 md:col-start-2 md:row-span-3 md:row-start-1">
         <h2 className="mb-3 text-base font-bold text-ink">Order summary</h2>
         <CouponBox applied={coupon} onApply={onApplyCoupon} onRemove={onRemoveCoupon} disabled={busy} />
         <OrderSummary totals={totals} discountLabel={coupon ? `Coupon ${coupon.code}` : undefined} />
@@ -180,6 +134,47 @@ export function ReviewStep({
           )}
         </div>
       </aside>
+
+      <section aria-labelledby="address-heading" className="rounded-2xl border bg-white p-4 md:col-start-1 md:row-start-2">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 id="address-heading" className="text-base font-bold text-ink">
+            Delivering to
+          </h2>
+          <Button variant="ghost" size="sm" onClick={onEditAddress} disabled={busy} className="text-brand-blue">
+            <Pencil aria-hidden />
+            Edit
+            <span className="sr-only"> delivery details</span>
+          </Button>
+        </div>
+        <AddressBlock address={address} />
+        {canSaveAddress ? (
+          <div className="mt-3 flex items-center gap-2.5">
+            <Checkbox
+              id="save-address"
+              checked={saveAddress}
+              onCheckedChange={(checked) => onSaveAddressChange(checked === true)}
+            />
+            <Label htmlFor="save-address" className="text-sm text-ink">
+              Save this address for next time
+            </Label>
+          </div>
+        ) : null}
+      </section>
+
+      <section aria-labelledby="payment-heading" className="rounded-2xl border bg-white p-4 md:col-start-1 md:row-start-3">
+        <h2 id="payment-heading" className="mb-2 text-base font-bold text-ink">
+          Payment
+        </h2>
+        <div className="flex items-start gap-3 rounded-xl border border-brand-blue bg-brand-blue-soft/50 p-3.5">
+          <ShieldCheck className="mt-0.5 size-5 shrink-0 text-brand-blue" aria-hidden />
+          <div>
+            <p className="text-sm font-semibold text-ink">Pay online (UPI / cards / netbanking)</p>
+            <p className="text-xs text-muted-foreground">
+              Secure payment through Razorpay. Your order is placed only once the payment is confirmed.
+            </p>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

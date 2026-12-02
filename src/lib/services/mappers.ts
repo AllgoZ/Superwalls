@@ -7,6 +7,7 @@ export function orderFromPayload(payload: OrderPayload): Order {
     id: payload.id,
     orderNumber: payload.orderNumber,
     createdAt: payload.createdAt,
+    placedAt: payload.placedAt ?? undefined,
     status: payload.orderStatus as OrderStatus,
     statusHistory: payload.events.map((event) => ({ status: event.status as OrderStatus, at: event.at })),
     paymentStatus: payload.paymentStatus as PaymentStatus,
@@ -33,6 +34,7 @@ export interface OrderRow {
   order_number: string;
   customer_type: CustomerType;
   created_at: string;
+  placed_at: string | null;
   order_status: string;
   payment_status: string;
   subtotal_paise: number;
@@ -52,7 +54,7 @@ export interface OrderRow {
 }
 
 export const ORDER_ROW_COLUMNS =
-  "id,order_number,customer_type,created_at,order_status,payment_status,subtotal_paise,discount_paise,delivery_paise,total_paise,address_snapshot," +
+  "id,order_number,customer_type,created_at,placed_at,order_status,payment_status,subtotal_paise,discount_paise,delivery_paise,total_paise,address_snapshot," +
   "order_items(product_id,name,image_src,unit_price_paise,quantity,line_total_paise)," +
   "order_status_events(status,created_at)";
 
@@ -61,6 +63,7 @@ export function orderFromRow(row: OrderRow): Order {
     id: row.id,
     orderNumber: row.order_number,
     createdAt: row.created_at,
+    placedAt: row.placed_at ?? undefined,
     status: row.order_status as OrderStatus,
     statusHistory: [...row.order_status_events]
       .sort((a, b) => a.created_at.localeCompare(b.created_at))

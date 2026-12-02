@@ -46,6 +46,8 @@ export interface Order {
   /** Human-friendly reference shown to customers. Not a secret and never used as authentication. */
   orderNumber: string;
   createdAt: string;
+  /** When the payment was verified and the order placed. Absent for orders that were never paid. */
+  placedAt?: string;
   status: OrderStatus;
   statusHistory: OrderStatusEvent[];
   paymentStatus: PaymentStatus;

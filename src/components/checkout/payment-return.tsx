@@ -8,13 +8,14 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/common/states";
 import { clearPendingCheckout, readPendingCheckout } from "@/lib/checkout/local-state";
 import { formatINR } from "@/lib/formatters";
-import { canRetryPayment } from "@/lib/orders/status";
+import { canRetryPayment, isOrderPlaced } from "@/lib/orders/status";
 import { retryPayment } from "@/lib/services/checkout";
 import { toErrorMessage } from "@/lib/services/errors";
 import { getOrderByNumber } from "@/lib/services/orders";
 import { useBuyNowStore } from "@/lib/stores/buy-now-store";
 import { useCartStore } from "@/lib/stores/cart-store";
 import type { Order } from "@/lib/types";
+import { WhatsAppLink } from "@/components/common/whatsapp-link";
 import { ConfirmationStep } from "./confirmation-step";
 import { CheckoutStepper } from "./stepper";
 
@@ -71,7 +72,11 @@ export function PaymentReturn({ orderNumber }: { orderNumber: string }) {
     };
   }, [load, tick]);
 
-  const paidOrder = view.kind === "order" && view.order.paymentStatus === "paid" ? view.order : null;
+  // Success means the payment is verified AND the order was actually placed (a paid order that was cancelled is not).
+  const paidOrder = view.kind === "order" && isOrderPlaced(view.order) ? view.order : null;
+  // Orders that will never be paid or fulfilled by this checkout: forget the attempt so the next one starts fresh.
+  const endedOrder =
+    view.kind === "order" && !paidOrder && (view.order.status === "cancelled" || view.order.paymentStatus === "paid") ? view.order : null;
 
   // The basket is emptied only now, after the server has confirmed the payment.
   useEffect(() => {
@@ -84,6 +89,12 @@ export function PaymentReturn({ orderNumber }: { orderNumber: string }) {
     }
     clearPendingCheckout();
   }, [paidOrder]);
+
+  useEffect(() => {
+    if (!endedOrder) return;
+    const pending = readPendingCheckout();
+    if (pending && (!pending.orderNumber || pending.orderNumber === endedOrder.orderNumber)) clearPendingCheckout();
+  }, [endedOrder]);
 
   async function onRetry() {
     setRetrying(true);
@@ -121,6 +132,28 @@ export function PaymentReturn({ orderNumber }: { orderNumber: string }) {
         <CheckoutStepper current="confirmation" />
         <ConfirmationStep order={paidOrder} />
       </div>
+    );
+  }
+
+  if (order.paymentStatus === "paid" || order.paymentStatus === "refunded" || order.paymentStatus === "partially_refunded") {
+    // Money was taken (or has been returned) but the order is not placed, so this must never read as a success.
+    const refunded = order.paymentStatus !== "paid";
+    return (
+      <StatusCard
+        tone="warning"
+        icon={<CircleAlert className="size-8" aria-hidden />}
+        title={refunded ? "This payment was refunded" : "Payment received, but we couldn't place your order"}
+        body={
+          refunded
+            ? `Order ${order.orderNumber} was not completed and your payment has been refunded. Your bank may take a few days to show it.`
+            : `Order ${order.orderNumber} (${formatINR(order.totalPaise)}) could not be completed, for example because an item sold out while you were paying. Your payment will be refunded in full. Your cart is untouched.`
+        }
+      >
+        <Link href="/cart" className={buttonVariants({ size: "lg" })}>
+          Back to cart
+        </Link>
+        <WhatsAppLink orderNumber={order.orderNumber} label="Chat with us on WhatsApp" />
+      </StatusCard>
     );
   }
 

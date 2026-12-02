@@ -37,11 +37,22 @@ export const addressSchema = z.object({
 
 export type AddressFormValues = z.infer<typeof addressSchema>;
 
-/** Delivery step: the address plus the contact email used for the order confirmation. */
-export const deliverySchema = addressSchema.extend({
-  email: z.email("Enter a valid email address").max(254, "Email is too long"),
+/**
+ * Checkout needs only what delivery cannot work without: mobile, PIN code, city and state. Name and street are
+ * welcome but optional, so they may be empty; `area` and `instructions` are no longer asked for here but are kept
+ * when they come from a saved address. (The profile address editor keeps the stricter `addressSchema`.)
+ */
+export const checkoutAddressSchema = z.object({
+  fullName: z.string().trim().max(80, "Name is too long"),
+  mobile: addressSchema.shape.mobile,
+  line1: z.string().trim().max(200, "Address is too long"),
+  area: z.string().trim().max(100),
+  city: addressSchema.shape.city,
+  state: addressSchema.shape.state,
+  pincode: addressSchema.shape.pincode,
+  instructions: z.string().trim().max(200),
 });
-export type DeliveryFormValues = z.infer<typeof deliverySchema>;
+export type CheckoutAddressValues = z.infer<typeof checkoutAddressSchema>;
 
 export const profileSchema = z.object({
   fullName: z.string().trim().min(2, "Enter your name").max(80, "Name is too long"),

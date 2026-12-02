@@ -14,6 +14,11 @@ export function OrderTimeline({ order }: { order: Order }) {
   );
   const cancelled = order.status === "cancelled";
 
+  // Nothing has happened to an unpaid order yet: six empty steps would make it look like it is already in progress.
+  if (order.status === "pending_payment") {
+    return <p className="text-sm text-muted-foreground">{ORDER_STATUS_META.pending_payment.description}</p>;
+  }
+
   const steps: OrderStatus[] = cancelled
     ? [...ORDER_TIMELINE.filter((status) => reachedAt.has(status)), "cancelled"]
     : [...ORDER_TIMELINE];

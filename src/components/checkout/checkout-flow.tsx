@@ -6,6 +6,8 @@ import { Hourglass, ShoppingBag } from "lucide-react";
 import { toast } from "sonner";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/common/states";
+import { MobileTopBar } from "@/components/layout/mobile-top-bar";
+import { settlePendingCheckout } from "@/lib/checkout/settle-pending";
 import {
   readPendingCheckout,
   writePendingCheckout,
@@ -19,10 +21,18 @@ import { useProfile, useSession } from "@/lib/hooks/use-session";
 import { getAddresses, saveAddress } from "@/lib/services/addresses";
 import { previewCoupon, startCheckout, type CouponPreview } from "@/lib/services/checkout";
 import { ServiceError, toErrorMessage } from "@/lib/services/errors";
-import type { DeliveryFormValues } from "@/lib/validation/schemas";
-import { DeliveryStep, EMPTY_DELIVERY } from "./delivery-step";
+import { getOrderByNumber } from "@/lib/services/orders";
+import { isOrderPlaced } from "@/lib/orders/status";
+import { guestEmailFor } from "@/lib/guest-identity";
+import type { CheckoutAddressValues } from "@/lib/validation/schemas";
+import { DeliveryStep, EMPTY_ADDRESS } from "./delivery-step";
 import { ReviewStep, type PayError, type PayPhase } from "./review-step";
-import { CheckoutStepper, type CheckoutStepId } from "./stepper";
+import { CompactStepper, type CheckoutStepId } from "./stepper";
+
+/** The saved-address table needs a real name and street; checkout makes both optional. */
+function canSaveAddress(address: CheckoutAddressValues): boolean {
+  return address.fullName.length >= 2 && address.line1.length >= 5;
+}
 
 function scrollToTop() {
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -41,11 +51,39 @@ interface CheckoutFlowProps {
   mode?: "cart" | "buy";
 }
 
+type FlowStep = Exclude<CheckoutStepId, "confirmation">;
+
 /**
- * Steps 1-2 of checkout (delivery, review & pay). Step 3 (confirmation) is `/checkout/return`, which only
- * shows success after the SERVER has verified the payment. Nothing here clears the cart.
+ * Owns the page header (title + progress) and the current step, so the progress sits in the header and the whole
+ * body is left for the form. Steps 1-2 are below; step 3 (confirmation) is `/checkout/return`.
  */
 export function CheckoutFlow({ mode = "cart" }: CheckoutFlowProps) {
+  const [step, setStep] = useState<FlowStep>("delivery");
+  return (
+    <>
+      <MobileTopBar
+        title="Checkout"
+        backHref={mode === "buy" ? "/" : "/cart"}
+        backLabel={mode === "buy" ? "Back to shopping" : "Back to cart"}
+        hideCart
+        end={<CompactStepper current={step} />}
+      />
+      <div className="mx-auto max-w-4xl px-4 pt-4 pb-5 sm:px-6 md:pt-8">
+        <div className="mb-6 hidden items-center justify-between gap-4 md:flex">
+          <h1 className="text-2xl font-extrabold text-ink">Checkout</h1>
+          <CompactStepper current={step} showLabels />
+        </div>
+        <CheckoutSteps mode={mode} step={step} setStep={setStep} />
+      </div>
+    </>
+  );
+}
+
+/**
+ * Steps 1-2 of checkout (delivery, review & pay). Step 3 (confirmation) is `/checkout/return`, which only
+ * shows success after the SERVER has verified the payment. Nothing here clears the cart until then.
+ */
+function CheckoutSteps({ mode, step, setStep }: { mode: "cart" | "buy"; step: FlowStep; setStep: (step: FlowStep) => void }) {
   const cartState = useCart();
   const buyNowState = useBuyNow();
   const cart = mode === "buy" ? buyNowState : cartState;
@@ -53,8 +91,7 @@ export function CheckoutFlow({ mode = "cart" }: CheckoutFlowProps) {
   const addresses = useServiceQuery(getAddresses);
   const profile = useProfile();
 
-  const [step, setStep] = useState<Exclude<CheckoutStepId, "confirmation">>("delivery");
-  const [delivery, setDelivery] = useState<DeliveryFormValues | null>(null);
+  const [delivery, setDelivery] = useState<CheckoutAddressValues | null>(null);
   const [shouldSaveAddress, setShouldSaveAddress] = useState(true);
   const [phase, setPhase] = useState<PayPhase>("idle");
   const [error, setError] = useState<PayError | null>(null);
@@ -65,16 +102,35 @@ export function CheckoutFlow({ mode = "cart" }: CheckoutFlowProps) {
   // A ref-based lock closes the gap between a click and the re-render that disables the button.
   const payLock = useRef(false);
 
+  // The stored attempt is only a hint: the SERVER says whether that order still awaits payment. A paid or cancelled one
+  // is forgotten (and a paid one empties its basket), so a finished order can never leave a stale warning behind.
   useEffect(() => {
-    // Read after mount so server and first client render match.
     const stored = readPendingCheckout();
-    if (stored?.orderNumber) setPending(stored); // eslint-disable-line react-hooks/set-state-in-effect
+    if (!stored?.orderNumber) return;
+    let cancelled = false;
+    getOrderByNumber(stored.orderNumber)
+      .then((order) => {
+        if (cancelled) return;
+        if (!order) settlePendingCheckout(stored.orderNumber!, false);
+        else if (isOrderPlaced(order)) settlePendingCheckout(order.orderNumber, true);
+        else if (order.status === "cancelled" || order.paymentStatus === "paid" || order.paymentStatus === "refunded" || order.paymentStatus === "partially_refunded") {
+          settlePendingCheckout(order.orderNumber, false);
+        } else if (order.paymentStatus === "pending" || order.paymentStatus === "initiated") setPending(stored);
+        // A failed payment keeps its record (a retry reuses the order) but is not worth a warning.
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const goTo = useCallback((next: "delivery" | "review") => {
-    setStep(next);
-    scrollToTop();
-  }, []);
+  const goTo = useCallback(
+    (next: FlowStep) => {
+      setStep(next);
+      scrollToTop();
+    },
+    [setStep],
+  );
 
   const signedIn = session.data?.signedIn === true;
 
@@ -85,17 +141,17 @@ export function CheckoutFlow({ mode = "cart" }: CheckoutFlowProps) {
     setError(null);
 
     try {
-      const { email, ...address } = delivery;
+      const address = delivery;
       const items = cart.lines.map((line) => ({ productId: line.product.id, quantity: line.quantity }));
 
-      // One idempotency key per (basket + contact + address). Retrying the same checkout reuses it, so the
+      // One idempotency key per (basket + address, which includes the mobile number). Retrying the same checkout reuses it, so the
       // server resolves to the same order; changing anything starts a fresh one.
-      const fingerprint = fingerprintOf({ mode, items, email, address, coupon: coupon?.code ?? null });
+      const fingerprint = fingerprintOf({ mode, items, address, coupon: coupon?.code ?? null });
       const stored = readPendingCheckout();
       const idempotencyKey = stored && stored.fingerprint === fingerprint ? stored.idempotencyKey : generateId("co");
       writePendingCheckout({ mode, fingerprint, idempotencyKey, startedAt: new Date().toISOString() });
 
-      const response = await startCheckout({ idempotencyKey, email, address, items, couponCode: coupon?.code });
+      const response = await startCheckout({ idempotencyKey, address, items, couponCode: coupon?.code });
       writePendingCheckout({
         mode,
         fingerprint,
@@ -108,7 +164,10 @@ export function CheckoutFlow({ mode = "cart" }: CheckoutFlowProps) {
       const alreadySaved = (addresses.data ?? []).some(
         (saved) => saved.line1 === address.line1 && saved.pincode === address.pincode,
       );
-      if (signedIn && shouldSaveAddress && !alreadySaved) saveAddress(address).catch(() => undefined);
+      // Saved addresses need a name, a street and an area; checkout asks for none of them, so offer it only when typed.
+      if (signedIn && shouldSaveAddress && canSaveAddress(address) && !alreadySaved) {
+        saveAddress({ ...address, area: address.area || address.city }).catch(() => undefined);
+      }
 
       // The cart is deliberately left alone: it is cleared only once the server confirms payment.
       setRedirectUrl(response.payment.action.url);
@@ -131,9 +190,10 @@ export function CheckoutFlow({ mode = "cart" }: CheckoutFlowProps) {
   const applyCoupon = useCallback(
     async (code: string) => {
       const items = cart.lines.map((line) => ({ productId: line.product.id, quantity: line.quantity }));
-      setCoupon(await previewCoupon(code, items, delivery?.email));
+      // Guests have no email: the mobile number stands in as their identity for the "once per customer" rule.
+      setCoupon(await previewCoupon(code, items, delivery ? guestEmailFor(delivery.mobile) : undefined));
     },
-    [cart.lines, delivery?.email],
+    [cart.lines, delivery],
   );
 
   if (cart.status === "loading") {
@@ -163,8 +223,7 @@ export function CheckoutFlow({ mode = "cart" }: CheckoutFlowProps) {
 
   const prefillReady = session.status !== "loading" && addresses.status !== "loading" && profile.status !== "loading";
   const defaultAddress = signedIn ? (addresses.data?.find((address) => address.isDefault) ?? addresses.data?.[0]) : undefined;
-  const email = signedIn ? (profile.data?.email ?? session.data?.email ?? "") : "";
-  const initialValues: DeliveryFormValues =
+  const initialValues: CheckoutAddressValues =
     delivery ??
     (defaultAddress
       ? {
@@ -176,16 +235,13 @@ export function CheckoutFlow({ mode = "cart" }: CheckoutFlowProps) {
           state: defaultAddress.state,
           pincode: defaultAddress.pincode,
           instructions: defaultAddress.instructions ?? "",
-          email,
         }
-      : { ...EMPTY_DELIVERY, email, fullName: signedIn ? (profile.data?.fullName ?? "") : "", mobile: signedIn ? (profile.data?.mobile ?? "") : "" });
+      : { ...EMPTY_ADDRESS, fullName: signedIn ? (profile.data?.fullName ?? "") : "", mobile: signedIn ? (profile.data?.mobile ?? "") : "" });
 
   return (
     <div className="space-y-6">
-      <CheckoutStepper current={step} />
-
       {pending?.orderNumber ? (
-        <div className="flex items-start gap-3 rounded-2xl bg-brand-yellow-soft px-4 py-3 text-sm text-ink">
+        <div className="flex items-start gap-3 rounded-xl bg-brand-yellow-soft px-3.5 py-2.5 text-sm text-ink">
           <Hourglass className="mt-0.5 size-4 shrink-0" aria-hidden />
           <p>
             You started a payment for order <strong>{pending.orderNumber}</strong>. If you already paid, don&apos;t pay again.{" "}
@@ -231,8 +287,7 @@ export function CheckoutFlow({ mode = "cart" }: CheckoutFlowProps) {
               : cart.totals
           }
           address={delivery}
-          email={delivery.email}
-          canSaveAddress={signedIn}
+          canSaveAddress={signedIn && canSaveAddress(delivery)}
           saveAddress={shouldSaveAddress}
           onSaveAddressChange={setShouldSaveAddress}
           onEditAddress={() => goTo("delivery")}

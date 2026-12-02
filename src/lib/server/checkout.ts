@@ -2,6 +2,7 @@ import "server-only";
 import { timingSafeEqual } from "node:crypto";
 import { calculateTotals } from "@/lib/commerce/pricing";
 import { formatINR } from "@/lib/formatters";
+import { FALLBACK_CUSTOMER_NAME, guestEmailFor } from "@/lib/guest-identity";
 import type { CheckoutRequest, CheckoutResponse, OrderPayload, PaymentSessionInfo } from "@/lib/checkout/contract";
 import type { AuthUser } from "./auth";
 import { query, queryOne } from "./db";
@@ -104,8 +105,9 @@ export async function priceCart(items: { productId: string; quantity: number }[]
 export async function startCheckout(request: CheckoutRequest, user: AuthUser | null, origin: string): Promise<CheckoutResponse> {
   const gateway = requireGateway();
 
-  const email = user ? user.email : request.email;
-  if (!email) throw new ApiError("VALIDATION", "An email address is required.");
+  // No email is collected at checkout. A signed-in customer uses their account email; a guest is identified by the
+  // mobile number (see guest-identity.ts), which also keys the coupon "per customer" limit.
+  const email = (user ? user.email : request.email) ?? guestEmailFor(request.address.mobile);
 
   // The browser's idea of a price is never used: every line is priced from the catalog, and the delivery rules
   // (fee, free-delivery threshold, minimum order, serviceable areas) come from the settings row in the database.
@@ -127,7 +129,7 @@ export async function startCheckout(request: CheckoutRequest, user: AuthUser | n
     [
       request.idempotencyKey,
       user?.id ?? null,
-      request.address.fullName,
+      request.address.fullName || FALLBACK_CUSTOMER_NAME,
       email,
       request.address.mobile,
       JSON.stringify(request.address),

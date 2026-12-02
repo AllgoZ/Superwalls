@@ -13,7 +13,7 @@ import { WhatsAppLink } from "@/components/common/whatsapp-link";
 import { OrderSummary } from "@/components/cart/order-summary";
 import { formatDateTime, formatINR } from "@/lib/formatters";
 import { useServiceQuery } from "@/lib/hooks/use-service-query";
-import { canRetryPayment, ORDER_STATUS_META, PAYMENT_METHOD_LABEL } from "@/lib/orders/status";
+import { canRetryPayment, orderDateLabel, orderDescription, PAYMENT_METHOD_LABEL } from "@/lib/orders/status";
 import { retryPayment } from "@/lib/services/checkout";
 import { toErrorMessage } from "@/lib/services/errors";
 import { getOrderByNumber } from "@/lib/services/orders";
@@ -45,6 +45,7 @@ export function OrderView({ order, onRefresh, showBack = false }: { order: Order
   }
 
   const unpaid = canRetryPayment(order);
+  const date = orderDateLabel(order);
 
   return (
     <div className="space-y-4">
@@ -52,12 +53,14 @@ export function OrderView({ order, onRefresh, showBack = false }: { order: Order
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-lg font-extrabold text-ink">{order.orderNumber}</h1>
         </div>
-        <p className="mt-0.5 text-sm text-muted-foreground">Placed on {formatDateTime(order.createdAt)}</p>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          {date.label} {formatDateTime(date.at)}
+        </p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <OrderStatusBadge status={order.status} />
           <PaymentStatusBadge status={order.paymentStatus} />
         </div>
-        <p className="mt-2 text-sm text-muted-foreground">{ORDER_STATUS_META[order.status].description}</p>
+        <p className="mt-2 text-sm text-muted-foreground">{orderDescription(order)}</p>
         {unpaid ? (
           <div className="mt-3 flex flex-col gap-2 rounded-xl bg-brand-yellow-soft p-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-ink">This order isn&apos;t paid yet ({formatINR(order.totalPaise)}).</p>

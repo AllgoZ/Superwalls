@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addressSchema } from "@/lib/validation/schemas";
+import { checkoutAddressSchema } from "@/lib/validation/schemas";
 
 /**
  * Request / response contract shared by the checkout UI and the route handlers.
@@ -11,8 +11,9 @@ export const ORDER_NUMBER_REGEX = /^SW-\d{6}-\d{3,}$/;
 export const checkoutRequestSchema = z.object({
   /** Client-generated; the same key always resolves to the same order. */
   idempotencyKey: z.string().min(16).max(128),
-  email: z.email("Enter a valid email address").max(254),
-  address: addressSchema,
+  /** Optional: guests are identified by their mobile number; signed-in customers always use their account email. */
+  email: z.email("Enter a valid email address").max(254).optional(),
+  address: checkoutAddressSchema,
   /** Optional coupon code. The server re-validates it and computes the discount; the browser never sends an amount. */
   couponCode: z.string().trim().max(24).optional(),
   items: z
@@ -67,7 +68,7 @@ export interface RazorpaySessionResponse {
   /** False once the order is paid or cancelled: the page then goes straight to the status screen. */
   payable: boolean;
   /** Only for the order's owner (signed in, or holding the guest token). */
-  prefill?: { name: string; email: string; contact: string };
+  prefill?: { name: string; email?: string; contact: string };
 }
 
 /** What the browser must do next to take the customer's payment. */

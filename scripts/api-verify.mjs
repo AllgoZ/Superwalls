@@ -56,8 +56,8 @@ const address = (extra = {}) => ({
   instructions: "",
   ...extra,
 });
-const checkout = (items, { email = `zz-api-${randomUUID().slice(0, 8)}@example.test`, key = `co_${randomUUID()}`, token, ip, extra } = {}) =>
-  api("/api/checkout", { body: { idempotencyKey: key, email, address: address(), items, ...extra }, token, ip });
+const checkout = (items, { email = `zz-api-${randomUUID().slice(0, 8)}@example.test`, key = `co_${randomUUID()}`, token, ip, extra, addr } = {}) =>
+  api("/api/checkout", { body: { idempotencyKey: key, ...(email === null ? {} : { email }), address: address(addr), items, ...extra }, token, ip });
 const track = (orderNumber, token, ip) => api("/api/orders/track", { body: { orderNumber, token }, ip });
 const sandbox = (providerOrderId, outcome) => api("/api/payments/sandbox/complete", { body: { providerOrderId, outcome } });
 const providerOrderIdOf = (r) => new URL(r.json.payment.action.url, BASE).searchParams.get("o");
@@ -111,7 +111,7 @@ async function rest(path, token, { method = "GET", body } = {}) {
 }
 
 async function cleanup() {
-  await db.query("delete from orders where customer_email like 'zz-api-%@example.test'");
+  await db.query("delete from orders where customer_email like 'zz-api-%@example.test' or customer_email like '600000%@guest.invalid'");
   await db.query("delete from auth.users where email like 'zz-api-%@example.test'");
   await db.query("delete from rate_limits");
   await db.query("update products set stock_reserved = 0 where stock_reserved <> 0 and not exists (select 1 from inventory_reservations r where r.product_id = products.id and r.status = 'active')");
@@ -131,6 +131,34 @@ try {
     check("guest cannot change a price", writeTry.status >= 400 || (Array.isArray(writeTry.json) && writeTry.json.length === 0));
     const price = (await db.query("select price_paise from products where id='demo-glass-cleaner'")).rows[0].price_paise;
     check("price unchanged after the attempt", Number(price) === 14900);
+  }
+
+  console.log("Guest checkout without an email");
+  {
+    const key = `co_${randomUUID()}`;
+    const mobile = "6000000011";
+    const noEmail = () => checkout([{ productId: "demo-glass-cleaner", quantity: 1 }], { key, email: null, addr: { mobile } });
+    const r = await noEmail();
+    check("guest can check out with no email", r.status === 201 && /^SW-\d{6}-\d+$/.test(r.json?.orderNumber), JSON.stringify(r.json));
+    const row = (await db.query("select customer_type, customer_email, order_status, payment_status from orders where order_number=$1", [r.json?.orderNumber])).rows[0];
+    check("guest identity is derived from the mobile number", row?.customer_type === "guest" && row.customer_email === `${mobile}@guest.invalid`, JSON.stringify(row));
+    check("order is not placed before payment", row?.order_status === "pending_payment" && row.payment_status !== "paid");
+    const again = await noEmail();
+    check("replay without an email resolves to the same order", again.status === 201 && again.json?.orderNumber === r.json?.orderNumber);
+    const other = await checkout([{ productId: "demo-glass-cleaner", quantity: 1 }], { email: null, addr: { mobile: "6000000012" } });
+    check("a different mobile is a different guest", other.status === 201 && other.json?.orderNumber !== r.json?.orderNumber);
+    check("a malformed email, if sent, is still rejected", (await checkout([{ productId: "demo-glass-cleaner", quantity: 1 }], { email: "nope" })).status === 400);
+
+    console.log("Minimal address (mobile, PIN code, city, state only)");
+    const blank = { fullName: "", line1: "", area: "", instructions: "" };
+    const mini = await checkout([{ productId: "demo-glass-cleaner", quantity: 1 }], { email: null, addr: { mobile: "6000000013", ...blank } });
+    check("checkout works with only mobile, PIN code, city and state", mini.status === 201 && /^SW-\d{6}-\d+$/.test(mini.json?.orderNumber), JSON.stringify(mini.json));
+    const miniRow = (await db.query("select customer_name from orders where order_number=$1", [mini.json?.orderNumber])).rows[0];
+    check("a missing name is stored as 'Customer'", miniRow?.customer_name === "Customer", JSON.stringify(miniRow));
+    for (const field of ["mobile", "pincode", "city", "state"]) {
+      const r = await checkout([{ productId: "demo-glass-cleaner", quantity: 1 }], { email: null, addr: { mobile: "6000000014", ...blank, [field]: "" } });
+      check(`${field} is still required`, r.status === 400, String(r.status));
+    }
   }
 
   console.log("Guest checkout");

@@ -11,6 +11,8 @@
 
 **2026-12-02 (UI/speed, uncommitted at the time of writing):** swipe gallery, related products row, cart-bound quantity selector (0 removes), small-phone fixes (cart row, buy bar), cached server catalogue + browser snapshot (see Architecture 5.2b). Measured on a production build with a slow-4G profile: product page browser database calls 1 to 0, cart 3 to 2 (first line paints about 0.8 s sooner on repeat visits), a quantity tap paints in about 33 ms. Not re-run: `db:verify`, `api:verify`, `admin:verify` (the last would confirm admin edits refresh the cached catalogue). Plan: `prompts/ux_perf_plan.md` (untracked).
 
+**2026-12-02 (admin sessions, uncommitted at the time of writing):** the live admin sometimes bounced to the login while moving between sections. Cause class: a transient Supabase Auth failure (verify or refresh) was treated as a sign-out. Fixed as described in Architecture 5.2c; tested with a fake Supabase (11 checks) and a real sign-in plus 11 navigations locally. Not reproducible on demand against the live site, so watch Vercel logs for `[admin-session]` lines after deploying. Also learned: Vercel `SUPABASE_DB_URL` must use the transaction pooler (port 6543); the session pooler allows only 15 connections in total.
+
 **Next thing to do:** rotate the passwords (§4 items 1 and 2), then clear "Before launch" in §11.
 
 Read order for a newcomer: [README.md](README.md) → [Architecture.md](Architecture.md) → [Admin-CMS.md](Admin-CMS.md) → this file. Agent rules: [CLAUDE.md](CLAUDE.md). The original spec is [prompts/supabase_integration.md](prompts/supabase_integration.md); the admin brief is [prompts/cms.md](prompts/cms.md) and its plan [prompts/cms-plan.md](prompts/cms-plan.md).

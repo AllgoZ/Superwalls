@@ -68,6 +68,37 @@ export async function authUserFromToken(token: string): Promise<AuthUser | null>
   return { id: user.id, email: user.email ?? null, verifiedEmail: confirmed ? (user.email ?? null) : null };
 }
 
+/**
+ * Admin-session variant of `authUserFromToken`. It tells "Supabase says this token is invalid" (returns null) apart
+ * from "Supabase could not be reached or had a hiccup" (throws, after one retry), so a network blip, a stale
+ * connection on a cold serverless instance or a rate-limit answer is never mistaken for a sign-out.
+ */
+export async function authUserFromTokenStrict(token: string): Promise<AuthUser | null> {
+  const { url, key } = supabaseConfig();
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(`${url}/auth/v1/user`, {
+        headers: { apikey: key, Authorization: `Bearer ${token}` },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8_000),
+      });
+      // A definite "no": expired, revoked, malformed or deleted.
+      if ([400, 401, 403, 404, 422].includes(response.status)) return null;
+      if (!response.ok) throw new Error(`Supabase Auth answered ${response.status}`);
+      const user = (await response.json()) as { id?: string; email?: string; email_confirmed_at?: string | null };
+      if (!user.id) return null;
+      const confirmed = Boolean(user.email && user.email_confirmed_at) && !(await emailsAreAutoConfirmed());
+      return { id: user.id, email: user.email ?? null, verifiedEmail: confirmed ? (user.email ?? null) : null };
+    } catch (error) {
+      lastError = error;
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+  console.error("[admin-session] could not verify the token with Supabase Auth:", lastError instanceof Error ? lastError.message : lastError);
+  throw lastError instanceof Error ? lastError : new Error("Supabase Auth unavailable");
+}
+
 export { emailsAreAutoConfirmed };
 
 export async function requireAuthUser(request: Request): Promise<AuthUser> {

@@ -130,6 +130,11 @@ Lock order everywhere: **products (by id) → orders → payments → reservatio
 - Gallery and related row are native scroll-snap rows. Scrollers that contain absolutely positioned (`sr-only`) descendants must be `relative`, or those descendants stretch the whole page sideways on small phones.
 - Quantity on the product page is bound to the cart store: `addItem` for the first unit (`setQuantity` only updates existing lines), `setQuantity` after.
 
+### 5.2c Admin session resilience (2026-12-02)
+
+- Only a *definite* refusal from Supabase Auth ends an admin session. `authUserFromTokenStrict` (src/lib/server/auth.ts) returns null for 400/401/403/404/422 and otherwise retries once, then throws (the page shows a reload prompt); the proxy's `refresh` returns `invalid` (cookies cleared, back to the login) or `unavailable` (429/5xx/network/timeout after one retry: cookies kept, `503` reload message when the access token is missing or expired). Concurrent requests in one instance share one refresh (`inflightRefresh`). Both paths log `[admin-session] ...` so a recurrence is identifiable in the host's logs.
+- Before this, any failed call to Supabase Auth (for example a stale connection on a cold serverless instance) was read as "signed out" and a failed refresh deleted both cookies.
+
 ### 5.3 Guest tracking and claim
 
 - Identity without email (2026-12-02): checkout collects no email. A guest's `orders.customer_email` is the derived `<mobile>@guest.invalid` (`src/lib/guest-identity.ts`; `.invalid` is undeliverable), so the NOT NULL column, the coupon per-customer limit and the admin guest grouping keep working, keyed on the mobile number. The Razorpay prefill omits it. An optional valid `email` in the request is still accepted. Success rule on the client: `isOrderPlaced` = payment `paid` AND status on the fulfilment timeline; a paid-but-cancelled order shows a refund notice and never the confirmation. Claiming by verified email no longer matches new guest orders (the token path still works); a phone-based claim is the planned replacement.

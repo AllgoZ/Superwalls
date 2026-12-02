@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ADMIN_ACCESS_COOKIE } from "@/lib/admin/cookies";
 import { isPermission, ROLES, type AdminRole, type AdminSummary, type Permission } from "@/lib/admin/permissions";
-import { authUserFromToken, type AuthUser } from "../auth";
+import { authUserFromTokenStrict, type AuthUser } from "../auth";
 import { queryOne } from "../db";
 import { ApiError } from "../errors";
 
@@ -42,7 +42,9 @@ async function verifyToken(token: string): Promise<AuthUser | null> {
   const key = createHash("sha256").update(token).digest("hex");
   const hit = tokenMemo.get(key);
   if (hit && performance.now() - hit.at < TOKEN_MEMO_MS) return hit.user;
-  const user = await authUserFromToken(token).catch(() => null);
+  // Only a definite answer is remembered. If Supabase cannot be reached this throws (the page shows a reload prompt)
+  // instead of reporting "signed out", and nothing is cached for the next request.
+  const user = await authUserFromTokenStrict(token);
   if (tokenMemo.size > 200) tokenMemo.clear();
   tokenMemo.set(key, { user, at: performance.now() });
   return user;

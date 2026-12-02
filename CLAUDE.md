@@ -17,7 +17,10 @@ Mobile-first storefront: Next.js 16 (App Router, Cache Components) + TypeScript 
 - **Do not trust the client.** Prices, totals, stock, payment status and ownership are decided server-side/in SQL. A redirect or client callback never marks an order paid; only `finalize_payment` (from a verified event) does.
 - **Money is integer paise** end to end. Format only at the UI edge (`src/lib/formatters`).
 - **Never commit secrets.** `.env.local` is git-ignored; `.env.example` is a credential-free template. Don't print secret values in output or logs.
+- **The GitHub repository is public** (checked 2026-12-01). Besides secrets, keep personal email addresses, account details and local machine paths out of tracked files, docs included.
 - Keep the existing 3-step checkout design; extend it, don't rebuild it.
+- **Checkout stays light:** the required fields are mobile, PIN code, city and state; no email is collected (a guest is `<mobile>@guest.invalid`, see `src/lib/guest-identity.ts`). Don't re-add required fields or an email input without the owner asking. The coupon "once per customer" rule and the admin guest grouping key on that identity.
+- **"Placed" means verified paid:** success screens, cart clearing and "Placed on" wording go through `isOrderPlaced` (`src/lib/orders/status.ts`); never treat `paymentStatus === "paid"` alone as success (a paid order can be cancelled for stock).
 - **Admin identity lives only in `admin_members`** (never in user-editable metadata), and customers never get admin rights automatically. There is no public admin sign-up. Every admin page and every admin mutation re-checks the session and the permission on the server; hiding a link is not security. The CMS must never mark an order paid, create a payment session or claim a refund happened.
 
 ## Commands
@@ -34,7 +37,7 @@ npm run admin:verify   # admin CMS checks (auth, roles, every module, storefront
 npm run admin:bootstrap -- --email you@example.com   # provision the FIRST super admin (see Admin-CMS.md)
 npm run r2:verify      # live Cloudflare R2 checks (signed upload, public delivery, anonymous writes refused); needs the five R2_* vars, no dev server
 npm run catalog:import -- --dry-run                 # checks "product images" against catalog-products.mjs; changes nothing
-npm run catalog:import -- --stock 100 --hide-demo   # WRITES: uploads to R2, creates/updates products (overwrites their text, price, pictures), hides demo products
+npm run catalog:import -- --stock 100 --hide-demo   # WRITES: uploads to R2, creates/updates products (overwrites their text, price, pictures), hides demo products. Already run on 2026-12-01: only re-run when the owner asks
 ```
 
 Definition of done for a change: `typecheck`, `lint`, and `build` clean; if you touched SQL or `src/lib/server/**` or `src/app/api/**`, also `db:migrate` + `db:verify` + `api:verify`; if you touched anything under `src/**/admin/**`, `src/app/admin/**` or storefront content, also `admin:verify`; if you touched `src/lib/server/r2.ts`, `src/lib/server/admin/media.ts` or the upload route, also `r2:verify` (when R2 credentials are available); if you touched the catalog scripts, `catalog:import -- --dry-run`; if you touched `src/lib/cloudinary.ts` or `product-image.tsx`, check the pictures in a browser. `api:verify` covers only the sandbox gateway, so check Razorpay changes with test keys in a browser as well.
@@ -55,13 +58,18 @@ Definition of done for a change: `typecheck`, `lint`, and `build` clean; if you 
 ## Environment notes (this machine)
 
 - `next dev` allows only one server per folder. If `npm run dev -- --port 3457` says "Another next dev server is already running", the user's own server holds the lock: use it (or ask) instead of killing it.
-- `npm run admin:verify` (the always-run authentication section) assumes its temporary super admin is the **only** active super admin. Once the real super admin exists in the database, four checks fail ("last active super admin cannot be suspended", "super admin can suspend a member", and the two suspended-session checks) and the settings/team modules cascade, because the test's own SQL suspends its temporary admin. This is a known test-harness limit, not a regression; run `ONLY=catalog,cms,inventory,orders` for the modules you touched.
+- `npm run admin:verify` (the always-run authentication section) assumes its temporary super admin is the **only** active super admin. Once the real super admin exists in the database, four checks fail ("last active super admin cannot be suspended", "super admin can suspend a member", and the two suspended-session checks) and the settings/team modules cascade, because the test's own SQL suspends its temporary admin. This is a known test-harness limit, not a regression; run `ONLY=catalog,cms,inventory,orders` for the modules you touched. The catalog module also stops partway at a leftover debug `writeFileSync` (`scripts/admin-verify.catalog.mjs:113`), and with R2 configured its test uploads go to the real bucket.
+- The demo products have been unpublished since the 2026-12-01 catalog import. `api:verify` buys them, so publish them for the run and unpublish them again afterwards (ask first: shoppers on this database would see them).
+- Stopping a background `npx next start` can leave its `node` process holding the port: check the port, confirm the process is yours, then stop it.
+- **Razorpay test keys:** regenerating a key in the dashboard kills the previous pair immediately; a stale pair gives `401 Authentication failed` at checkout (shoppers see "We couldn't start the payment"; the real reason is in `payments.failure_reason`). Don't whitelist IPs (Vercel has none). `next dev` reads `.env.local` once: restart it after any change. Check keys by variable name/length/fingerprint only, never print values.
+- The database is a Supabase project in Mumbai (`ap-south-1`) since 2026-12-02 (Vercel functions in `bom1`). It currently has no admin member and default CMS content.
+- Local audit and plan reports (`prompts/arch_*`, `prompts/cloudflarev1*`, `prompts/checkout_*`) are deliberately untracked; don't commit them unless the owner says so.
 - Windows 11; use PowerShell or Git Bash. Beware shell escaping when writing JS/SQL via heredocs; prefer the Write/Edit tools for files. Ports 3000 and 3100 are often taken by other projects here: run this app on a free port (`npm run dev -- --port 3457`) and pass `BASE_URL` to the verify scripts.
 - The DB is reached through the Supabase **IPv4 session pooler** (direct host is IPv6-only). The password must be URL-encoded in `SUPABASE_DB_URL`; `scripts/db-url.mjs` parses it with verified TLS using `supabase/certs/supabase-prod-ca-2021.crt`. Do not set `rejectUnauthorized: false`.
 - There is no separate test database: `.env.local` points at the only Supabase project, and the verify and import scripts write to it. Never rehearse a writing script with faked services and an expected rollback (it committed once). `admin:verify` leaves its `ZZ…` coupons active, one of them ₹50,000 off: delete the ones your run created.
 - `.env.local` normally has `PAYMENT_PROVIDER=razorpay`; if you switch it to `sandbox` for the verify scripts, switch it back.
 - On Next 16.4.2 the first `build`/`dev` run by an agent can stop with `SecurityFatalError` (Next's upgrade notice); run it again. Don't run `next upgrade` without the owner's consent.
-- Don't commit or push unless asked. The Admin CMS work is committed on `main`, and later work may be uncommitted: check `git status` before starting, preserve it (see handover.md) and keep new changes in small commits when asked.
+- Don't commit or push unless asked. Work through the 2026-12-01 catalog import is committed and pushed to `main`; later changes may be uncommitted, so check `git status` before starting, preserve them (see handover.md) and keep new changes in small commits when asked. `product images/` (needed to re-run the import) is deliberately untracked: don't add or delete it without the owner's say-so.
 
 ## Keeping docs current
 

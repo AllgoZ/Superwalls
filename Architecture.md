@@ -37,13 +37,13 @@ How the system is put together and why. For setup and day-to-day use see [README
 
 | Path | Contents |
 |---|---|
-| `src/app/(main)/` | Pages with the site chrome: home, orders, track, login, signup, profile, help, privacy, terms |
+| `src/app/(main)/` | Pages with the site chrome: home, orders, track, login, signup, profile, help, privacy, terms, and the CMS-published about, contact, shipping, refund-policy |
 | `src/app/(flow)/` | Focused flow pages (minimal chrome): cart, checkout, `checkout/return`, buy, product detail |
 | `src/app/api/` | Route Handlers (trusted server operations), see §6 |
 | `src/app/admin/` | Staff admin panel (own layout, `login`, and the protected `(panel)` group), see §11 |
 | `src/proxy.ts` | Admin only: refreshes the httpOnly admin session and redirects visitors with no session to the login page |
 | `src/app/pay/razorpay/`, `src/app/pay/sandbox/` | Razorpay checkout hand-off page; dev-only fake gateway page |
-| `src/components/` | `auth`, `cart`, `checkout`, `orders`, `profile`, `shop`, `layout`, `common`, `brand`, `ui` (shadcn) |
+| `src/components/` | `admin`, `auth`, `cart`, `checkout`, `orders`, `profile`, `shop`, `layout`, `common`, `brand`, `ui` (shadcn) |
 | `src/lib/server/` | **Server-only** code: `db.ts` (pg Pool, `withTransaction`), `http.ts` (handler wrapper, rate limit, origin), `auth.ts`, `checkout.ts` (use-cases), `commerce-config.ts` (delivery rules from the DB), `content.ts` (cached public CMS readers), `guest-token.ts`, `errors.ts`, `supabase-ca.ts`, `r2.ts` (Cloudflare R2 uploads), `payments/`, `admin/` (session, op dispatcher, ops, queries, exports, `media.ts` image storage + URL allow-list) |
 | `src/lib/checkout/` | `contract.ts` (zod request/response schemas shared by client and server), `local-state.ts` (guest token refs, pending checkout) |
 | `src/lib/services/` | Client-side service layer: `contracts.ts` (interfaces), `repositories.ts` (backend switch), `supabase/*` (RLS reads), `api.ts` + `checkout.ts` (calls to `/api/*`), `mappers.ts`, `unavailable.ts`, `mock/` (demo catalog) |
@@ -52,7 +52,7 @@ How the system is put together and why. For setup and day-to-day use see [README
 | `supabase/migrations/` | `0001` schema, `0002` RLS, `0003` functions, `0004` demo catalog, `0005` pg_cron, `0006` admin access + audit log, `0007` catalog / stock ledger / Storage, `0008` order admin + promotions, `0009` store settings, `0010` storefront content |
 | `supabase/certs/` | Pinned Supabase root CA for verified TLS |
 | `scripts/` | `db-migrate`, `db-verify` (73 checks), `api-verify` (100 checks), `admin-verify` (+ `.catalog/.orders/.inventory/.cms/.settings` modules), `r2-verify` (live R2 checks), `catalog-import` + `catalog-products` + `catalog-r2` (real products and their pictures), `admin-bootstrap`, `db-url` helper |
-| `product images/` | Source pictures for the catalog import; the folder name is the price in rupees (not tracked in git yet) |
+| `product images/` | Source pictures for the catalog import; the folder name is the price in rupees (deliberately not tracked in git) |
 | `prompts/` | Original brief and the Supabase/payment amendment (the spec), plus the CMS, R2 (storage and catalog), Razorpay and Cloudinary plans |
 
 Import rule: anything under `src/lib/server/` starts with `import "server-only"`; client components must never import it. Shared shapes live in `src/lib/checkout/contract.ts`, which is safe on both sides.
@@ -125,6 +125,9 @@ Lock order everywhere: **products (by id) → orders → payments → reservatio
 
 ### 5.3 Guest tracking and claim
 
+- Identity without email (2026-12-02): checkout collects no email. A guest's `orders.customer_email` is the derived `<mobile>@guest.invalid` (`src/lib/guest-identity.ts`; `.invalid` is undeliverable), so the NOT NULL column, the coupon per-customer limit and the admin guest grouping keep working, keyed on the mobile number. The Razorpay prefill omits it. An optional valid `email` in the request is still accepted. Success rule on the client: `isOrderPlaced` = payment `paid` AND status on the fulfilment timeline; a paid-but-cancelled order shows a refund notice and never the confirmation. Claiming by verified email no longer matches new guest orders (the token path still works); a phone-based claim is the planned replacement.
+- Checkout UI (2026-12-02): required fields are mobile, PIN code, city and state (`checkoutAddressSchema`, used by the form and by `POST /api/checkout`); name, house/flat, area and delivery instructions may be empty, a missing name is stored as "Customer". Saved addresses (table requires name, street, area) are created only when a name and street were typed. The page header (`MobileTopBar` + `CompactStepper`) shows progress; `CheckoutFlow` owns it and the step. On open, a stored pending-order record is checked against the server (`settlePendingCheckout`): placed empties the basket, cancelled/refunded is forgotten, only an order still awaiting payment shows the notice. "My Orders" shows paid/refunded orders plus the newest payable unpaid order.
+
 - Tracking: `POST /api/orders/track` with order number + token (POST so the token never reaches URLs/logs; the shareable link carries it in the URL *fragment*). Per-IP limit only; wrong token and unknown order are indistinguishable.
 - Claim: `POST /api/orders/claim` requires a signed-in user and either the secret token or a Supabase-**verified** email equal to the order's. The server reads `email_confirmed_at` from Supabase Auth and fails closed if the project auto-confirms emails. Claiming discards the token.
 
@@ -181,13 +184,16 @@ Every storefront product picture goes through one component, `ProductImage` ([pr
 
 Admin screens show all stored URLs unoptimised.
 
-**Catalog import** ([catalog-import.mjs](scripts/catalog-import.mjs), run by hand, never by the app). It checks the files in `product images/` against [catalog-products.mjs](scripts/catalog-products.mjs), uploads each distinct file once, and only then writes categories and products in one transaction. Re-running refreshes product text, price and pictures; it never overwrites stock. With the R2 key pair set, [catalog-r2.mjs](scripts/catalog-r2.mjs) keeps square JPEGs byte for byte, converts other pictures to WebP (padding non-square ones with a softened continuation of their edges, using the `sharp` that Next.js installs), signs the `PUT` with the real body hash, names objects by content hash with immutable caching, and reads each one back from `R2_PUBLIC_URL` before the database step. Without R2 credentials it uses Cloudinary, as originally planned.
+**Catalog import** ([catalog-import.mjs](scripts/catalog-import.mjs), run by hand, never by the app). It checks the files in `product images/` against [catalog-products.mjs](scripts/catalog-products.mjs), uploads each distinct file once, and only then writes categories and products in one transaction. Re-running refreshes product text, price and pictures; it never overwrites stock. With the R2 key pair set, [catalog-r2.mjs](scripts/catalog-r2.mjs) keeps square JPEGs byte for byte, converts other pictures to WebP (padding non-square ones with a softened continuation of their edges, using the `sharp` that Next.js installs), signs the `PUT` with the real body hash, names objects by content hash with immutable caching, and reads each one back from `R2_PUBLIC_URL` before the database step. Without R2 credentials it uses Cloudinary, as originally planned. The script writes straight to the database, outside the admin dispatcher (§11): no activity-log entry and no cache tag is expired, so cached readers such as the category chips catch up on their next 60-second revalidation.
+
+The storefront crops product pictures to a square (`object-cover`), which is why the import pads other shapes. `R2_PUBLIC_URL` must be set when the app is built, because `next.config.ts` turns it into an allowed image host.
 
 ## 9. Security checklist (what is enforced where)
 
 | Concern | Mechanism |
 |---|---|
 | Privileged credentials never in browser | No service-role key; DB URL is server-only; `server-only` import guard; build output scanned for secrets |
+| Secrets out of version control | Values live only in the git-ignored `.env.local` and the host's environment; `.env.example` carries names only. The repository is public, so tracked files must hold no credential or personal detail |
 | Verified transport to DB | pg over TLS with pinned Supabase root CA, `rejectUnauthorized` stays on |
 | Tamper-proof amounts | Server/DB recompute totals and compare to live prices; DB CHECK on totals |
 | No overselling | `CHECK (stock_reserved <= stock)` + ordered row locks |
@@ -205,7 +211,7 @@ Admin screens show all stored URLs unoptimised.
 
 ## 10. Verification
 
-`npm run db:verify` (73 DB checks incl. a 12-way oversell race and RLS denials), `npm run api:verify` (100 HTTP checks against `npm run dev` with the sandbox gateway and the demo products published), `npm run admin:verify` (admin CMS: sessions and roles, every module, direct unauthorised calls, stock/coupon races, checkout enforcement, storefront synchronisation, content sanitisation, revenue correctness; 367 checks at the last full run, 2026-10-27, before the R2 checks were added), `npm run r2:verify` (live Cloudflare R2: signed upload, public delivery, anonymous writes refused; needs the `R2_*` variables), `npm run catalog:import -- --dry-run` (catalog files only; changes nothing), plus `typecheck`, `lint`, `build`. The database runs on Supabase in Tokyo (`ap-northeast-1`); the pooler allows 15 session connections, so run `db:verify` while the dev server is idle. In a real browser only the Razorpay test payment (netbanking success and failure) has been driven; the other UI flows have not. The Razorpay checks are not yet in the repo. Current results and known harness limits: [handover.md](handover.md).
+`npm run db:verify` (73 DB checks incl. a 12-way oversell race and RLS denials), `npm run api:verify` (100 HTTP checks against `npm run dev` with the sandbox gateway and the demo products published), `npm run admin:verify` (admin CMS: sessions and roles, every module, direct unauthorised calls, stock/coupon races, checkout enforcement, storefront synchronisation, content sanitisation, revenue correctness; 367 checks at the last full run, 2026-10-27, before the R2 checks were added), `npm run r2:verify` (live Cloudflare R2: signed upload, public delivery, anonymous writes refused; needs the `R2_*` variables), `npm run catalog:import -- --dry-run` (catalog files only; changes nothing), plus `typecheck`, `lint`, `build`. The database runs on Supabase in Mumbai (`ap-south-1`, moved from Tokyo on 2026-12-02; the app's Vercel functions run in `bom1`); the pooler allows 15 session connections, so run `db:verify` while the dev server is idle. In a real browser, only the Razorpay test payment (netbanking success and failure) and phone-sized headless views of the home, product and cart pages have been run; the other UI flows have not. The Razorpay checks are not yet in the repo, and `db:verify`, `api:verify` and `admin:verify` have not been run since the 2026-11-30 change to the image allow-list. Current results and known harness limits: [handover.md](handover.md).
 
 ## 11. Admin CMS (summary)
 
@@ -226,6 +232,6 @@ Full guide: [Admin-CMS.md](Admin-CMS.md). The panel is a second trust zone in th
 - **Refunds** – cancelling a paid order flags it `refund_required`. The interface method exists, but the Razorpay adapter does not implement it; issuing the refund and setting `refunded_paise` / `refunded` status is not built.
 - **Reconciliation** – none scheduled: a payment is recorded by the browser verification or the webhook.
 - **Emails** (confirmation, tracking link) and **password reset** – not built; rely on Supabase Auth mail, which needs custom SMTP before launch.
-- **Catalog and delivery settings** – the six real products were imported on 2026-12-01. Delivery rules come from `store_settings.delivery` (admin panel); `src/lib/config/commerce.ts` is only the fallback. There is no automatic discount, only coupons.
+- **Catalog and delivery settings** – the six real products were imported on 2026-12-01 (the demo rows remain, unpublished). Delivery rules come from `store_settings.delivery` (admin panel); `src/lib/config/commerce.ts` is only the fallback. There is no automatic discount, only coupons.
 - **Rate limits** are per IP; behind a proxy confirm `clientIp()` reads the right header for the host.
 - **Image delivery** – production should serve R2 through a custom domain (the `r2.dev` URL is rate-limited and meant for development). Moving to another domain later means rewriting the stored URLs. Uploaded objects are never deleted. R2 pictures are resized by the Next.js image optimiser (check the host's limits and pricing for it).

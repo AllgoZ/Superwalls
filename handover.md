@@ -1,8 +1,15 @@
 # SuperWalls – Handover
 
-**Last updated:** 2026-12-01 · **Branch:** `main` · **Commits:** the initial commit, the Admin CMS / storefront-content work, and (2026-12-01) the Cloudflare R2 media storage (§9), Razorpay (§10) and catalog import (§11), committed and pushed to `origin/main` (see `git log`). The `product images/` folder (about 21 MB) is **not** in git, so keep a copy: it is needed to re-run the import. No secrets are in tracked files.
+**Last updated:** 2026-12-02 · **Branch:** `main` · **Commits:** the initial commit, the Admin CMS / storefront-content work, and (2026-12-01) the Cloudflare R2 media storage (§9), Razorpay (§10) and catalog import (§11), committed and pushed to `origin/main` (see `git log`). The `product images/` folder (about 21 MB) is **not** in git, so keep a copy: it is needed to re-run the import. No secrets are in tracked files.
 
-**Next thing to do:** clear the items in §4 and under "Before launch" in §11.
+**2026-12-02 update (database move, checkout and order fixes; committed to `main`):**
+- **Database moved to a new Supabase project in Mumbai (`ap-south-1`)**; the Tokyo one was deleted. Migrations 0001-0010 were applied with `npm run db:migrate`, then `catalog:import -- --stock 100 --hide-demo` loaded the six real products at stock 100 (demo products hidden, images on R2 `products/catalog/`). The new project is empty otherwise: **no admin member yet** (run `admin:bootstrap`), CMS sections/FAQs/settings are the migration defaults, and Auth URL + SMTP settings must be redone. Vercel's function region is `bom1`; its Production env vars must point at the new project. `db:verify`, `api:verify` and `admin:verify` were **not** re-run after the move or after this checkout work.
+- **Checkout asks only for mobile, PIN code, city and state** (shown in this order: name, mobile, PIN + city, house/flat, area, state with Tamil Nadu first and preselected, delivery instructions last; nothing is labelled "optional"). No email is collected: a guest is stored as `<mobile>@guest.invalid` (`src/lib/guest-identity.ts`), a missing name as "Customer". `checkoutAddressSchema` governs checkout; the profile address editor keeps the strict `addressSchema`. Saved addresses are only offered when a name and street were typed (the table requires them). The 1-2-3 progress sits in the header (`CompactStepper`, owned by `CheckoutFlow`); review order is items, order summary, delivering to, payment.
+- **An order is "placed" only when the payment is verified** (`isOrderPlaced` in `src/lib/orders/status.ts`: paid AND on the fulfilment timeline). A paid-but-cancelled order (sold out while paying) shows a refund notice and keeps the cart. "My Orders" lists paid/refunded orders plus the newest unpaid one that can still be paid; "Placed on" appears only for paid orders. A leftover "you started a payment" notice is cleared by asking the server (`settlePendingCheckout`).
+- **Razorpay test keys:** regenerating a key in the dashboard invalidates the previous pair at once, which is why checkout kept failing with `401 Authentication failed` (shown to shoppers as "We couldn't start the payment"; the real reason is in `payments.failure_reason` and the server log). Use one generated pair (Key Id and Secret from the same generation), no IP whitelist (Vercel has no fixed IP), and **restart `npm run dev` after changing `.env.local`**. At the time of writing `.env.local` still held an older, dead pair. The production webhook (`https://www.superwalls.in/api/payments/webhook/razorpay`) answers 404 until the Vercel Production env has `rzp_live_` keys, `RAZORPAY_WEBHOOK_SECRET` and `PAYMENT_PROVIDER=razorpay`.
+- **Next:** WhatsApp (phone-number account, order and tracking messages); hide the `@guest.invalid` identity in admin's email column; the claim-by-verified-email path no longer matches new guest orders (token claim still works). Local-only audit reports (`prompts/arch_*`, `prompts/cloudflarev1*`, `prompts/checkout_*`) are not committed. The Next.js 16.4.2 security notice is still open (patched in 16.4.5 or later; needs the owner's consent to upgrade).
+
+**Next thing to do:** rotate the passwords (§4 items 1 and 2), then clear "Before launch" in §11.
 
 Read order for a newcomer: [README.md](README.md) → [Architecture.md](Architecture.md) → [Admin-CMS.md](Admin-CMS.md) → this file. Agent rules: [CLAUDE.md](CLAUDE.md). The original spec is [prompts/supabase_integration.md](prompts/supabase_integration.md); the admin brief is [prompts/cms.md](prompts/cms.md) and its plan [prompts/cms-plan.md](prompts/cms-plan.md).
 
@@ -23,11 +30,11 @@ Read order for a newcomer: [README.md](README.md) → [Architecture.md](Architec
 | Legal text, contact details, delivery settings | **Placeholders** until staff enter them in the admin panel (contact fields start empty on purpose) |
 | Browser end-to-end testing of the UI (storefront **and** admin) | **Mostly not done.** Browser runs so far: a Razorpay test payment, success and failure (§10), and phone-sized headless screenshots of the home, product and cart pages (§11). Everything else was verified over HTTP; tablet layouts and the admin panel have not been eyeballed |
 
-**Practical consequence today:** the shop (this database) shows the six real products. Locally (`PAYMENT_PROVIDER=razorpay`, test keys) checkout takes Razorpay test payments. A production build with these test keys returns `503 PAYMENT_NOT_CONFIGURED` and creates nothing, by design.
+**Practical consequence today:** the shop (this database) shows the six real products (checked 2026-12-01: 6 published products, 3 categories, 1 staff member, no orders or coupons). Locally (`PAYMENT_PROVIDER=razorpay`, test keys) checkout takes Razorpay test payments. A production build with these test keys returns `503 PAYMENT_NOT_CONFIGURED` and creates nothing, by design.
 
 ## 2. Verification (2026-10-27)
 
-This is the last full run of the whole chain. Later, partial runs are recorded in §9, §10 and §11. All of the table below ran against the **new Supabase project (Tokyo, ap-northeast-1)** with a clean database built only from `npm run db:migrate`:
+This is the last full run of the whole chain. Later, partial runs are recorded in §9, §10 and §11. All of the table below ran against the **Supabase project of that time (Tokyo, ap-northeast-1; replaced by Mumbai on 2026-12-02)** with a clean database built only from `npm run db:migrate`:
 
 | Command | Result |
 |---|---|
@@ -41,30 +48,35 @@ This is the last full run of the whole chain. Later, partial runs are recorded i
 
 Notes: the pooler of the new project allows 15 connections, so run `db:verify` (it opens a dozen for its race test) while the dev server is idle or stopped. Earlier runs against the Sydney project took ~40 minutes because of network latency; on Tokyo the full chain takes minutes. Re-run these before relying on this table if more changes have landed.
 
+**Since then:** on 2026-12-01 `typecheck`, `lint` and `build` were clean, `r2:verify` passed 13/13 and the catalog checks in §11 passed. `db:verify`, `api:verify` and `admin:verify` were last run (partly) on 2026-11-30 (§10), **before** the image allow-list in `media.ts` gained Cloudinary; they have not been run since.
+
 ## 3. Environment and accounts
 
-- **Supabase project** (region ap-northeast-1, Tokyo; the earlier Sydney project was replaced). Values are in git-ignored `.env.local`; `.env.example` is a credential-free template. **No new environment variable was added by the admin CMS.**
+- **Supabase project** (region ap-south-1, Mumbai, since 2026-12-02; the earlier Tokyo and Sydney projects were replaced). Values are in git-ignored `.env.local`; `.env.example` is a credential-free template. **No new environment variable was added by the admin CMS.**
 - **Server DB access** is `SUPABASE_DB_URL` via the **IPv4 session pooler**. TLS is verified against the pinned CA in `supabase/certs/`.
-- **There is no usable service-role key** and the CMS deliberately does not need one: admin identity is a database table, uploads use the admin's own token under Storage RLS, and all privileged writes run on the server's Postgres connection.
-- **Cloudflare R2** (bucket `superwalls`): all five `R2_*` values are filled in `.env.local`, with `R2_PUBLIC_URL=https://images.superwalls.in`. Each name appears twice in that file (the later block wins; the older lines with blank values can be deleted). All server-only.
+- **There is no usable service-role key** and the CMS deliberately does not need one: admin identity is a database table, all privileged writes run on the server's Postgres connection, and uploads use the server-only R2 key (in the Supabase Storage fallback, the admin's own token under Storage RLS).
+- **Cloudflare R2** (bucket `superwalls`): all five `R2_*` values are set in `.env.local`, with `R2_PUBLIC_URL=https://images.superwalls.in`. All server-only.
 - `.env.local` sets `PAYMENT_PROVIDER=razorpay` with a **test** key pair (`rzp_test_…`; no live key is in the file) and a locally generated `RAZORPAY_WEBHOOK_SECRET`, plus `PAYMENT_SANDBOX_WEBHOOK_SECRET` and `CRON_SECRET`. For `api:verify` / `admin:verify` set `PAYMENT_PROVIDER=sandbox` temporarily, then set it back. **Never use `sandbox` in a deployed environment.**
-- **Cloudinary:** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` are in `.env.local` but **blank**, and not needed while R2 is configured.
+- **Cloudinary:** no values in `.env.local`; the three names in `.env.example` matter only for the unused fallback.
+- **Repository:** `AllgoZ/Superwalls` on GitHub, **public** (checked 2026-12-01). Keep credentials, personal addresses and account details out of tracked files.
 - **A deployed environment needs** (names only; see `.env.example`): the two `NEXT_PUBLIC_SUPABASE_*` values, `SUPABASE_DB_URL`, `NEXT_PUBLIC_SITE_URL`, `PAYMENT_PROVIDER`, the three `RAZORPAY_*` values, the five `R2_*` values (`R2_PUBLIC_URL` must be present **at build time**, or product pictures won't load), and `CRON_SECRET` if the cron route is used.
 - There is one database: the Supabase project in `.env.local`. Verification and import scripts write to it.
 - Ports 3000 and 3100 on this machine are used by other projects; run this app with `npm run dev -- --port 3457` and pass `BASE_URL=http://localhost:3457` to the verify scripts.
 
 ## 4. Actions required by a human
 
-Numbers are kept stable because other sections refer to them. Most urgent: **7** (before launch), **8** (security upgrade), **3** (live payments), then **1** and **2** (passwords).
+Numbers are kept stable because other sections refer to them. Most urgent: **1** and **2** (rotate passwords) and **9** (repository visibility), then **7** (before launch), **8** (security upgrade) and **3** (live payments).
 
 0. **Cloudflare R2: connected locally (2026-12-01).** Still to do: upload a product image in the admin panel and confirm it shows on the storefront, and set the five variables in every deployed environment. Rotate the S3 token if it was ever pasted into a chat.
-1. **First super admin: done.** `superwallsofficial@gmail.com` was created (email confirmed) and made `super_admin` in the new database. **Change its password** (it was shared in a chat): Supabase → Authentication → Users → reset password. Further staff: they sign up at `/signup`, then a super admin invites them under Settings → Team. To provision an admin on a fresh database see [Admin-CMS.md](Admin-CMS.md) §1.
-2. **Reset the new database password** (Supabase → Project Settings → Database) because the current one was visible in an AI session while setting up. Then update `SUPABASE_DB_URL` in `.env.local` (URL-encode special characters).
+1. **First super admin: done** (the account is listed in the admin panel under Settings → Team). **Rotate its password:** Supabase → Authentication → Users → reset password. Further staff: they sign up at `/signup`, then a super admin invites them under Settings → Team. To provision an admin on a fresh database see [Admin-CMS.md](Admin-CMS.md) §1.
+2. **Rotate the database password** (Supabase → Project Settings → Database). Then update `SUPABASE_DB_URL` in `.env.local` (URL-encode special characters) and in any deployed environment.
 3. **Take Razorpay live** (README "Payment gateway setup" and [prompts/razorpay-plan.md](prompts/razorpay-plan.md)).
 4. **Supabase dashboard:** Auth → URL Configuration (Site URL + redirect URLs); keep **Confirm email ON** (guest-claim-by-verified-email and admin invitations both depend on it); configure **custom SMTP**; confirm `pg_cron` and job `superwalls-expire-reservations`.
-5. In the admin panel: enter the real **store, contact, delivery** settings and publish real **Privacy / Terms / Shipping / Refund** pages. Set the WhatsApp number in Settings → Contact (or `NEXT_PUBLIC_WHATSAPP_NUMBER`).6. Review the pushed work and open a PR/branch flow if you want review before further changes (it was committed straight to `main` on request).
+5. In the admin panel: enter the real **store, contact, delivery** settings and publish real **Privacy / Terms / Shipping / Refund** pages. Set the WhatsApp number in Settings → Contact (or `NEXT_PUBLIC_WHATSAPP_NUMBER`).
+6. Review the pushed work and open a PR/branch flow if you want review before further changes (it was committed straight to `main` on request).
 7. **Before launch** (§11): fix the misspelled roll labels in the ₹399 and ₹499 posters, confirm the stock figures, and enter real delivery settings.
-8. **Approve the Next.js security upgrade.** The project is on 16.4.2, which has published security advisories (`npm audit`; fixed in 16.4.6). It has not been run: `next upgrade --agent=security` can work in the current folder or in a separate Git worktree (a worktree would not contain the uncommitted work).
+8. **Approve the Next.js security upgrade.** The project is on 16.4.2, which has published security advisories (`npm audit`; fixed in 16.4.6). It has not been run: `next upgrade --agent=security` can work in the current folder or in a separate Git worktree (a worktree would not contain the untracked `product images/` folder).
+9. **Decide whether the GitHub repository should stay public** (GitHub → Settings → General → Change repository visibility). Making it private does not recall anything already copied.
 
 ## 5. Decisions that are settled (do not relitigate without the owner)
 
@@ -85,16 +97,18 @@ Numbers are kept stable because other sections refer to them. Most urgent: **7**
 
 ## 6. Recommended next steps (in order)
 
-0. **Clear the "Before launch" list** (§11, §4 item 7).
-1. **Tidy up:** remove the leftover debug line in `scripts/admin-verify.catalog.mjs` (§7), and decide whether `product images/` belongs in the repository.
-2. **Upgrade Next.js** (§4 item 8), then re-run `typecheck`, `lint`, `build` and the verify scripts.
-3. **Try an admin image upload against R2** (§4 item 0).
-4. **First-run acceptance in a real browser:** sign in as super admin, create a category and product with images, publish, check the storefront; place a sandbox order as guest and as a customer; walk it through fulfilment; cancel one; edit a banner, FAQ and a policy page; create a coupon and use it. Check phone and tablet widths for both storefront and admin (not yet eyeballed).
-5. **Razorpay follow-ups:** move the §10 Razorpay checks into the repo (`api:verify` covers only the sandbox), and consider a reconciliation job for payments whose browser verification and webhook were both lost.
-6. **Refunds:** a flow that consumes `refund_required` orders (surfaced in the dashboard, notification bell and order list), calls `refundPayment`, sets `refunded_paise` and moves the payment to `refunded` / `partially_refunded`. Revenue already subtracts `refunded_paise`.
-7. **Emails / WhatsApp:** order confirmation with the private tracking link, shipping updates, password reset UI, custom SMTP. The notification switches and the audit log are ready for it.
-8. **Ops:** deploy env vars (§3), `NEXT_PUBLIC_SITE_URL` (also used by the admin same-origin check), verify `clientIp()` behind the host's proxy, schedule `/api/cron/expire-reservations` if needed, monitor `refund_required` and stuck `pending_payment` orders.
-9. Possible admin polish: drag-and-drop ordering, product image deletion from Storage, per-product SEO preview, saved report views.
+0. **Rotate the passwords** and settle repository visibility (§4 items 1, 2, 9).
+1. **Clear the "Before launch" list** (§11, §4 item 7).
+2. **Re-run the verify suites** (`db:verify`, `api:verify`, `admin:verify`), which are behind the code (§2). First read the gotchas in §7: demo products, the debug line, test coupons and R2 test uploads.
+3. **Upgrade Next.js** (§4 item 8), then re-run `typecheck`, `lint`, `build` and the verify scripts.
+4. **Try an admin image upload against R2** (§4 item 0).
+5. **Tidy up:** remove the leftover debug line in `scripts/admin-verify.catalog.mjs` (§7), and decide whether `product images/` belongs in the repository.
+6. **First-run acceptance in a real browser:** sign in as super admin, create a category and product with images, publish, check the storefront; place a sandbox order as guest and as a customer; walk it through fulfilment; cancel one; edit a banner, FAQ and a policy page; create a coupon and use it. Check phone and tablet widths for both storefront and admin (not yet eyeballed).
+7. **Razorpay follow-ups:** move the §10 Razorpay checks into the repo (`api:verify` covers only the sandbox), and consider a reconciliation job for payments whose browser verification and webhook were both lost.
+8. **Refunds:** a flow that consumes `refund_required` orders (surfaced in the dashboard, notification bell and order list), calls `refundPayment`, sets `refunded_paise` and moves the payment to `refunded` / `partially_refunded`. Revenue already subtracts `refunded_paise`.
+9. **Emails / WhatsApp:** order confirmation with the private tracking link, shipping updates, password reset UI, custom SMTP. The notification switches and the audit log are ready for it.
+10. **Ops:** deploy env vars (§3), `NEXT_PUBLIC_SITE_URL` (also used by the admin same-origin check), verify `clientIp()` behind the host's proxy, schedule `/api/cron/expire-reservations` if needed, monitor `refund_required` and stuck `pending_payment` orders.
+11. Possible admin polish: drag-and-drop ordering, product image deletion from Storage, per-product SEO preview, saved report views.
 
 ## 7. Gotchas
 
@@ -115,8 +129,13 @@ Numbers are kept stable because other sections refer to them. Most urgent: **7**
 - `admin:verify` assumes its temporary super admin is the only active one; with the real super admin present, 4 auth/team checks fail and the settings/team modules cascade (the harness suspends its own temporary admin). Pre-existing and unrelated to R2; fixing the test (create the check around a count of super admins) is a small follow-up.
 - `next/image` refuses to optimise images hosted on a loopback/private address (`dangerouslyAllowLocalIP` is off), so a local fake of R2 can't render through the optimiser; real Cloudflare hosts are fine.
 - Unpaid orders with no live hold are auto-cancelled after 24 h by `expire_reservations`. A coupon use is freed when its order is cancelled.
+- `R2_PUBLIC_URL` is read when the app is built (`next.config.ts` image hosts): changing it needs a rebuild.
+- `catalog:import` writes straight to the database, so no cache tag is expired: cached content such as the category chips catches up on its next 60-second revalidation.
+- On this machine, stopping a background `npx next start` can leave its `node` process holding the port. Check the port, confirm the process is yours, then stop it.
 
-## 8. Quick map of the work (for reviewing the diff)
+## 8. Quick map of the work (by area)
+
+Commits of 2026-12-01: `98ab7b6` Razorpay, `42b9fbb` R2 storage and catalog import, `344d835` "Demo price" line removed, `7e64d19` documents. Everything earlier is in `83434e0` (Admin CMS) and `2697313` (initial).
 
 - **Database:** `supabase/migrations/0001–0010`, `supabase/certs/`, `scripts/*`.
 - **Server (storefront):** `src/lib/server/**` (except `admin/`), `src/app/api/**` (except `admin/`).
@@ -145,23 +164,11 @@ Numbers are kept stable because other sections refer to them. Most urgent: **7**
 | `ONLY=catalog,cms,settings` on the Supabase fallback path (server on :3000 before it stopped) | Catalog and CMS modules passed; only the §7 harness failures appeared |
 | `next/image` optimiser with the R2 host | The configured pattern matches (request reached Next's SSRF guard, which blocks only my loopback fake); a different path on the same host and a foreign host are rejected at the pattern stage |
 
-**Update 2026-12-01:** the owner chose R2; it is connected with real credentials and `r2:verify` passes 13/13. The comparison and the "not verified" note below are the record from 2026-11-16.
+**Verified later with real credentials (2026-12-01):** `r2:verify` 13/13 (public access on the custom domain, served `Content-Type`/`Cache-Control`, anonymous writes refused), and the catalog pictures load on the storefront (§11).
 
-**Provider choice (settled 2026-12-01; discussion of 2026-11-16).** Recommendation given: Supabase Storage is the better default at this scale; R2 pays off in specific cases. The code supports both by config, so this is reversible.
+**Provider choice: settled on 2026-12-01 (R2).** Supabase Storage stays as the config fallback. Accepted trade-off: with R2 the upload route's permission check is the only write gate. Switching later does not break existing images (both URL prefixes stay allowed), but moving old objects needs a copy-and-rewrite script that does not exist. The comparison made on 2026-11-16 is in Git history (this file at `7e64d19`).
 
-| | Supabase Storage | Cloudflare R2 |
-|---|---|---|
-| Write gate | Route permission **and** Storage RLS (two independent gates) | Route permission only (bucket-scoped server key) |
-| Moving parts | One vendor, no extra secret, no extra dependency in use | Extra vendor, S3 key pair, public-access/custom-domain setup, `aws4fetch` |
-| Proven | Covered by `admin:verify` against the real project | Rehearsed against a local fake S3 only; `r2:verify` not yet run live |
-| Egress cost | Billed beyond the plan quota | None (check current pricing) |
-| CDN | Depends on plan | Cloudflare cache with a custom domain |
-| Availability | Images share fate with the Supabase project (a free project can pause when idle) | Independent of Supabase |
-| Large/other files | Fine for images; costlier for big files | Better for invoices, PDFs, video |
-
-Choose R2 if the Supabase project is on the free plan, traffic is expected to be heavy, large or non-image files will be stored, or the domain is already on Cloudflare. Otherwise stay on Supabase Storage. Pricing and plan limits above were stated from memory: verify on both vendors' pricing pages. Questions put to the owner, still unanswered: Supabase plan (Free/Pro)? other file types besides images? is the domain on Cloudflare? Switching later does not break existing images (both URL prefixes stay allowed); moving old objects needs a copy-and-rewrite script that does not exist yet.
-
-**Not verified (needs the real credentials):** `npm run r2:verify` against Cloudflare (public access, real `Content-Type`/`Cache-Control` served, anonymous writes refused), an actual browser upload and storefront render, `db:verify`/`api:verify` (not run: no SQL or storefront-API change). The earlier summary in §2 predates this change.
+**Not verified:** an upload through the admin panel against real R2.
 
 ## 10. Razorpay (added 2026-11-30)
 
@@ -196,11 +203,10 @@ Choose R2 if the Supabase project is on the free plan, traffic is expected to be
 - A file in a product folder that is not listed in that script stops the import.
 - The script writes straight to the database, without admin activity-log entries (opening stock does get a stock-ledger row).
 
-**Checked on 2026-12-01:** `r2:verify` 13/13; dry run; `typecheck`, `lint`, `build`; 61 read-only checks (saved text, prices, categories, stock, ledger rows, every picture URL, the upload allow-list rule, shopper-visible product list); on a local production server, the home and six product pages returned 200 and all 12 pictures resized through `/_next/image`; headless Chrome at phone width showed home, one product page and the cart with no broken pictures or page errors. **Not checked:** checkout of a new product, saving one of them in the admin panel, tablet/desktop layouts, a deployed environment; `db:verify`, `api:verify`, `admin:verify` (no application or SQL change).
+**Checked on 2026-12-01:** `r2:verify` 13/13; dry run; `typecheck`, `lint`, `build`; 61 read-only checks (saved text, prices, categories, stock, ledger rows, every picture URL, the upload allow-list rule, shopper-visible product list); on a local production server, the home and six product pages returned 200 and all 12 pictures resized through `/_next/image`; headless Chrome at phone width showed home, one product page and the cart with no broken pictures or page errors. After the import, a fixed "Demo price" line was removed from the product page and rechecked the same way. **Not checked:** checkout of a new product, saving one of them in the admin panel, tablet/desktop layouts, a deployed environment; `db:verify`, `api:verify`, `admin:verify` (not run since 2026-11-30, see §2).
 
 **Before launch:**
 
-- Done: the fixed "Demo price" line was removed from the product page (2026-12-01).
 - Misspelled roll labels in the artwork: "Portecen" on 399.jpeg, "Portectont" on 499.jpeg. Replace the files and re-run the import.
 - Several photos show a blue cloth that no listing includes.
 - 100 units each is an opening figure, not a stock count.

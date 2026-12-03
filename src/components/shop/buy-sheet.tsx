@@ -15,6 +15,7 @@ import {
 import { Price } from "@/components/common/price";
 import { ProductImage } from "@/components/common/product-image";
 import { QuantityStepper } from "@/components/common/quantity-stepper";
+import { trackCartChange } from "@/lib/analytics";
 import { maxQuantityFor } from "@/lib/commerce/pricing";
 import { formatINR } from "@/lib/formatters";
 import { useBuyNowStore } from "@/lib/stores/buy-now-store";
@@ -37,7 +38,7 @@ function BuySheetBody({ product, onClose }: { product: Product; onClose: () => v
   }
 
   function addToCart() {
-    addItem(product.id, max, quantity);
+    trackCartChange(product, () => addItem(product.id, max, quantity));
     onClose();
     toast.success(
       quantity === 1 ? `${product.name} added to cart` : `${quantity} × ${product.name} added to cart`,

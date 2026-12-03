@@ -6,8 +6,10 @@ import { CircleAlert, Hourglass, Loader2, RefreshCw, SearchX } from "lucide-reac
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/common/states";
+import { trackPurchase } from "@/lib/analytics";
 import { clearPendingCheckout, readPendingCheckout } from "@/lib/checkout/local-state";
 import { formatINR } from "@/lib/formatters";
+import { useTrackEvent } from "@/lib/hooks/use-track-event";
 import { canRetryPayment, isOrderPlaced } from "@/lib/orders/status";
 import { retryPayment } from "@/lib/services/checkout";
 import { toErrorMessage } from "@/lib/services/errors";
@@ -77,6 +79,10 @@ export function PaymentReturn({ orderNumber }: { orderNumber: string }) {
   // Orders that will never be paid or fulfilled by this checkout: forget the attempt so the next one starts fresh.
   const endedOrder =
     view.kind === "order" && !paidOrder && (view.order.status === "cancelled" || view.order.paymentStatus === "paid") ? view.order : null;
+
+  useTrackEvent(paidOrder?.orderNumber ?? null, () => {
+    if (paidOrder) trackPurchase(paidOrder);
+  });
 
   // The basket is emptied only now, after the server has confirmed the payment.
   useEffect(() => {

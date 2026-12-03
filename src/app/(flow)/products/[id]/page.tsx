@@ -9,6 +9,7 @@ import { MobileTopBar } from "@/components/layout/mobile-top-bar";
 import { ProductGallery } from "@/components/shop/product-gallery";
 import { PurchasePanel } from "@/components/shop/purchase-panel";
 import { RelatedProducts } from "@/components/shop/related-products";
+import { TrackViewItem } from "@/components/shop/track-view-item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getStockState } from "@/lib/commerce/pricing";
 import { getCatalogueProduct } from "@/lib/server/catalogue";
@@ -61,6 +62,7 @@ async function ProductContent({ id }: { id: string }) {
 
   return (
     <>
+      <TrackViewItem product={product} />
       <MobileTopBar title={product.name} backHref="/#products" backLabel="Back to products" />
       <div className="mx-auto max-w-6xl pb-32 md:grid md:grid-cols-2 md:gap-x-10 md:gap-y-12 md:px-6 md:pt-8 md:pb-12">
         <div className="md:col-span-2">

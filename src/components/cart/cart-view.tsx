@@ -7,10 +7,12 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { ProductImage } from "@/components/common/product-image";
 import { QuantityStepper } from "@/components/common/quantity-stepper";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/common/states";
+import { trackCartChange, trackViewCart } from "@/lib/analytics";
 import { maxQuantityFor } from "@/lib/commerce/pricing";
 import { cn } from "@/lib/utils";
 import { formatINR } from "@/lib/formatters";
 import { useCart } from "@/lib/hooks/use-cart";
+import { useTrackEvent } from "@/lib/hooks/use-track-event";
 import { useCartStore } from "@/lib/stores/cart-store";
 import type { CartLine } from "@/lib/types";
 import { OrderSummary } from "./order-summary";
@@ -25,9 +27,9 @@ function CartLineItem({ line }: { line: CartLine }) {
 
   // The undo restores the quantity the line had when it was removed (a stepper hitting 0 passes through 1).
   function handleRemove(restoreQuantity = quantity) {
-    removeItem(product.id);
+    trackCartChange(product, () => removeItem(product.id));
     toast(`${product.name} removed`, {
-      action: { label: "Undo", onClick: () => addItem(product.id, max, restoreQuantity) },
+      action: { label: "Undo", onClick: () => trackCartChange(product, () => addItem(product.id, max, restoreQuantity)) },
     });
   }
 
@@ -59,7 +61,7 @@ function CartLineItem({ line }: { line: CartLine }) {
             min={0}
             max={max}
             label={product.name}
-            onChange={(next) => (next === 0 ? handleRemove(1) : setQuantity(product.id, next, max))}
+            onChange={(next) => (next === 0 ? handleRemove(1) : trackCartChange(product, () => setQuantity(product.id, next, max)))}
           />
           <Button
             variant="ghost"
@@ -82,6 +84,8 @@ function CartLineItem({ line }: { line: CartLine }) {
 
 export function CartView() {
   const cart = useCart();
+  const lines = cart.status === "loading" || cart.status === "error" ? [] : cart.lines;
+  useTrackEvent(lines.length > 0 ? "cart" : null, () => trackViewCart(lines));
 
   if (cart.status === "loading") {
     return (

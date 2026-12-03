@@ -1,6 +1,6 @@
 # SuperWalls – Handover
 
-**Last updated:** 2026-12-02 · **Branch:** `main` · **Commits:** the initial commit, the Admin CMS / storefront-content work, (2026-12-01) Cloudflare R2, Razorpay and the catalog import, and (2026-12-02) the checkout simplification, phone UI and speed work, admin session hardening, the R2 upload fix and these docs, all pushed to `origin/main` (see `git log`). The `product images/` folder (about 21 MB) is **not** in git, so keep a copy: it is needed to re-run the import. No secrets are in tracked files.
+**Last updated:** 2026-12-03 · **Branch:** `main` · **Commits:** the initial commit, the Admin CMS / storefront-content work, (2026-12-01) Cloudflare R2, Razorpay and the catalog import, and (2026-12-02) the checkout simplification, phone UI and speed work, admin session hardening, the R2 upload fix and these docs, all pushed to `origin/main` (see `git log`). The `product images/` folder (about 21 MB) is **not** in git, so keep a copy: it is needed to re-run the import. No secrets are in tracked files.
 
 ## Current status (2026-12-02, end of day)
 
@@ -16,6 +16,11 @@
 - **Not run since the move and these changes:** `db:verify`, `api:verify`, `admin:verify` (`api:verify` needs the demo products published and `PAYMENT_PROVIDER=sandbox`; ask first). The api-verify script gained email-free and minimal-address checks that have never been run.
 - **Open:** Next.js 16.4.2 security notice (needs the owner's consent to upgrade; patched in 16.4.5 or later); WhatsApp integration (the owner's next project: phone-number account plus order and tracking messages); hide the `@guest.invalid` identity in admin's email column; the claim-by-verified-email path no longer matches new guest orders (token claim still works); refunds, emails, password-reset UI. The admin password was shared in a chat: change it. Local audit and plan reports (`prompts/arch_*`, `prompts/cloudflarev1*`, `prompts/checkout_*`, `prompts/ux_perf_plan.md`) are deliberately untracked.
 
+
+**2026-12-03:**
+
+- **Google Tag Manager** (`GTM-N9769SMB`) added to the shop; excluded on `/admin`, `/pay` and `/track` (README "Google Tag Manager"). `typecheck`, `lint`, `build` clean; a headless run on a local production build showed it requested only on the intended pages. Not verified: that the container is published and receives data (this machine's DNS blocks `googletagmanager.com`). **Shop events** (view item through purchase) added in `src/lib/analytics.ts`; checked in a headless browser with every `/api/*` call answered by the test (no order created): all fired as expected, `purchase` only for a placed order and not again on reload. Not checked: the Buy Now sheet's Add to Cart, the cart's remove/undo buttons, a real payment, and receipt in GA4. Still to do: publish tags in the container (README), mention analytics and cookies in the Privacy page, restore the Super Sponge price so sales values are right.
+- **Capacity test** (local report `prompts/load_test_report.md`, untracked): the live site was not load tested (Vercel allows that only on Enterprise). Checkout load is untested. Read the report's summary before launch (it includes a hosting plan decision).
 
 **Next thing to do:** change the admin password and restore the Super Sponge price, deploy this commit (it fixes admin uploads), re-run the verify suites (§2 notes), then clear "Before launch" in §11 and start the WhatsApp work.
 

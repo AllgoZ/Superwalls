@@ -13,11 +13,13 @@ import {
   writePendingCheckout,
   type PendingCheckout,
 } from "@/lib/checkout/local-state";
+import { trackBeginCheckout, trackPaymentInfo, trackShippingInfo } from "@/lib/analytics";
 import { generateId } from "@/lib/id";
 import { useBuyNow } from "@/lib/hooks/use-buy-now";
 import { useCart } from "@/lib/hooks/use-cart";
 import { useServiceQuery } from "@/lib/hooks/use-service-query";
 import { useProfile, useSession } from "@/lib/hooks/use-session";
+import { useTrackEvent } from "@/lib/hooks/use-track-event";
 import { getAddresses, saveAddress } from "@/lib/services/addresses";
 import { previewCoupon, startCheckout, type CouponPreview } from "@/lib/services/checkout";
 import { ServiceError, toErrorMessage } from "@/lib/services/errors";
@@ -169,6 +171,8 @@ function CheckoutSteps({ mode, step, setStep }: { mode: "cart" | "buy"; step: Fl
         saveAddress({ ...address, area: address.area || address.city }).catch(() => undefined);
       }
 
+      trackPaymentInfo(cart.lines, coupon?.code);
+
       // The cart is deliberately left alone: it is cleared only once the server confirms payment.
       setRedirectUrl(response.payment.action.url);
       setPhase("redirecting");
@@ -195,6 +199,9 @@ function CheckoutSteps({ mode, step, setStep }: { mode: "cart" | "buy"; step: Fl
     },
     [cart.lines, delivery],
   );
+
+  const lines = cart.status === "loading" || cart.status === "error" ? [] : cart.lines;
+  useTrackEvent(lines.length > 0 ? mode : null, () => trackBeginCheckout(lines));
 
   if (cart.status === "loading") {
     return <ListSkeleton rows={3} />;
@@ -266,6 +273,7 @@ function CheckoutSteps({ mode, step, setStep }: { mode: "cart" | "buy"; step: Fl
               loginNext={mode === "buy" ? "/buy" : "/checkout"}
               onSubmit={(values) => {
                 setDelivery(values);
+                trackShippingInfo(cart.lines, coupon?.code);
                 goTo("review");
               }}
             />

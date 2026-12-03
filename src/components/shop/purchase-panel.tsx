@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ShoppingBag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QuantityStepper } from "@/components/common/quantity-stepper";
+import { trackCartChange } from "@/lib/analytics";
 import { maxQuantityFor } from "@/lib/commerce/pricing";
 import { formatINR } from "@/lib/formatters";
 import { useBuyNowStore } from "@/lib/stores/buy-now-store";
@@ -50,7 +51,7 @@ export function PurchasePanel({ product }: { product: Product }) {
             max={max}
             label={product.name}
             // setQuantity only changes lines that exist, so the first unit of a product is an add.
-            onChange={(next) => (inCart === 0 ? addItem(product.id, max, next) : setQuantity(product.id, next, max))}
+            onChange={(next) => trackCartChange(product, () => (inCart === 0 ? addItem(product.id, max, next) : setQuantity(product.id, next, max)))}
           />
           <Button
             size="lg"

@@ -189,6 +189,7 @@ The **sandbox** adapter (HMAC-SHA256 signed webhooks, local pay page) exists onl
 - **State.** Cart and Buy-Now are Zustand stores (cart persisted to `localStorage`, guarded against hydration mismatch; guest token refs and the pending-checkout note use `browser-storage.ts`, which is safe when storage is blocked); server data goes through `use-service-query`; session through `use-session` fed by `AuthSync`.
 - **Checkout UI** keeps the three-step design: Delivery (guest/registered variants, saved-address picker) → Review (online-only, loading/failed states) → Return/Confirmation (verified outcome only).
 - **Rendering.** Cache Components: static shell, with request-time data (`params`, `searchParams`, live stock) read behind `<Suspense>`; the home product grid streams so stock is fresh.
+- **Third-party tags.** Google Tag Manager is the only one, mounted once in the root layout ([google-tag-manager.tsx](src/components/common/google-tag-manager.tsx)), production builds only. It is not loaded on `/admin` (customer details), `/pay` (payment hand-off) or `/track`: a guest's secret tracking code arrives in that URL's fragment, which a tag could read and send on. Keep `/track` excluded, and apply the same rule to any new page that carries a secret in its address. Shop events come from one module ([analytics.ts](src/lib/analytics.ts)) in GA4 ecommerce shape, carry no personal data, and `purchase` follows `isOrderPlaced`.
 
 ### 8.1 Product images
 

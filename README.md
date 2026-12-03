@@ -65,6 +65,18 @@ Images uploaded in the admin panel (product images, category images, banners, th
 - **No CORS setup is needed:** uploads are server to R2, and the storefront loads images through `next/image`.
 - Uploaded objects are immutable (`Cache-Control: public, max-age=31536000, immutable`, unique keys) and are never deleted by the app.
 
+## Google Tag Manager
+
+The shop loads the Tag Manager container set as `gtmId` in [src/lib/config/site.ts](src/lib/config/site.ts) (a public id, no environment variable). It loads in production builds only (so not under `npm run dev`), and never on `/admin`, `/pay` or `/track` ([google-tag-manager.tsx](src/components/common/google-tag-manager.tsx)). Add analytics and ad tags inside Tag Manager, not in the code: a GA4 "Google tag" there needs no extra `gtag.js` snippet.
+
+**Shop events** ([analytics.ts](src/lib/analytics.ts)) go to the data layer in GA4's ecommerce format, in INR: `view_item`, `add_to_cart`, `remove_from_cart`, `view_cart`, `begin_checkout`, `add_shipping_info`, `add_payment_info` (order created, leaving for payment) and `purchase`. To send them to GA4, add in Tag Manager a **GA4 Event** tag with event name `{{Event}}` and "Send Ecommerce data" from the Data Layer, on a **Custom Event** trigger with regex matching: `view_item|add_to_cart|remove_from_cart|view_cart|begin_checkout|add_shipping_info|add_payment_info|purchase`.
+
+- `purchase` is sent only when the server reports the order placed (`isOrderPlaced`), once per order per device. Its `value` is items minus discount; delivery is in `shipping`.
+- It is sent from the confirmation page, so a buyer who never returns there (or blocks tags) is not counted. The admin panel stays the record of sales.
+- No name, mobile number, address or tracking code is ever put in an event.
+
+Anyone who can publish in the container can run scripts on the shop, checkout included, so limit who has that access.
+
 ## Catalog import
 
 The real products and their pictures are imported from the `product images/` folder (folder name = price in rupees; names and text in [scripts/catalog-products.mjs](scripts/catalog-products.mjs), plan in [prompts/r2-catalog-plan.md](prompts/r2-catalog-plan.md)).

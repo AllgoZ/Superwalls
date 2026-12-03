@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
+import { Suspense } from "react";
 import { AuthSync } from "@/components/auth/auth-sync";
 import { CartHydrator } from "@/components/cart/cart-hydrator";
+import { GoogleTagManager } from "@/components/common/google-tag-manager";
 import { SupportProvider } from "@/components/common/support-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { resolveSupport } from "@/lib/config/support";
@@ -37,6 +39,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${plusJakarta.variable} h-full`}>
       <body className="flex min-h-full flex-col bg-white font-sans text-ink">
+        {/* Suspense: usePathname suspends while prerendering dynamic segments. */}
+        <Suspense fallback={null}>
+          <GoogleTagManager />
+        </Suspense>
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:font-semibold focus:text-brand-blue focus:shadow-lg"

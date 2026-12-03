@@ -14,6 +14,8 @@ Flow: shop → GTM (already installed, `GTM-N9769SMB`) → GA4. Search Console r
 
 Use one Google account that belongs to the business for all three, with two-step verification on.
 
+**State on 2026-12-03:** the GA4 property and web stream exist (Step 1). If GA4 shows "Data collection isn't active", finish Step 2 and publish: the shop already loads Tag Manager, so do **not** paste Google's `gtag.js` snippet into the site. The warning can take a day or more to clear.
+
 If nothing shows up while testing, an ad blocker or network filter may be blocking Google's tag and analytics domains: test on mobile data.
 
 ## Step 1: create Google Analytics
@@ -61,7 +63,7 @@ If nothing shows up while testing, an ad blocker or network filter may be blocki
 
 Use the DNS method. The "Tag Manager" verification option may fail here because the shop adds the tag with JavaScript.
 
-**After the blog is deployed**
+**Then (the blog and sitemap are live)**
 
 1. Sitemaps → submit `https://www.superwalls.in/sitemap.xml`.
 2. URL inspection → paste the home page → **Request indexing**. Repeat for `/blog` and a few posts each day (there is a daily limit).

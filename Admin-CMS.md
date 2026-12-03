@@ -56,8 +56,8 @@ The dashboard shows a block only when the role may see its data (an order manage
 | `/admin/customers`, `/[id]` | Registered customers and guests (guest id = `g-<md5 of email>`), order history, name/phone corrections only |
 | `/admin/inventory`, `/history` | Available = on hand − reserved; atomic adjustments with reason; append-only stock ledger; low-stock thresholds |
 | `/admin/promotions`, `/[id]` | Percent/fixed coupons, min order, cap, dates, total and per-customer limits, usage history |
-| `/admin/content` | Homepage banners (desktop + mobile image, schedule), structured homepage sections (show/hide/order), footer |
-| `/admin/pages`, `/[slug]` | About, Contact, Privacy, Terms, Shipping, Refund: Markdown editor with preview, draft/published, SEO |
+| `/admin/content` | Homepage banners (desktop + mobile image, schedule), structured homepage sections (show/hide/order), footer (the shop also always shows a Blog link) |
+| `/admin/pages`, `/[slug]` | About, Contact, Privacy, Terms, Shipping, Refund: Markdown editor with preview, draft/published, SEO. Published pages are added to `/sitemap.xml` |
 | `/admin/faqs` | Help-page FAQs |
 | `/admin/reports` | Sales, products, orders, customers, inventory; CSV exports |
 | `/admin/settings/*` | Store, delivery, contact & support, notifications (preferences only), team |
@@ -85,7 +85,7 @@ Defined once in [revenue.ts](src/lib/server/admin/revenue.ts) and used by the da
 
 | Change | How it reaches customers |
 |---|---|
-| Products, prices, stock, publish/unpublish | Storefront reads the table per request, so it is live immediately |
+| Products, prices, stock, publish/unpublish | The storefront catalogue is cached for about a minute (tag `products`); admin operations expire it at once. Checkout always reads real prices and stock |
 | Banners, sections, pages, FAQs, footer, contact/store/delivery display | Cached readers in [content.ts](src/lib/server/content.ts) tagged `content:*`; each admin op expires its tag at once with `revalidateTag(tag, { expire: 0 })` |
 | Delivery charges | Applied by the server at checkout from the database |
 

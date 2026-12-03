@@ -37,9 +37,10 @@ How the system is put together and why. For setup and day-to-day use see [README
 
 | Path | Contents |
 |---|---|
-| `src/app/(main)/` | Pages with the site chrome: home, orders, track, login, signup, profile, help, privacy, terms, and the CMS-published about, contact, shipping, refund-policy |
+| `src/app/(main)/` | Pages with the site chrome: home, orders, track, login, signup, profile, help, privacy, terms, blog, and the CMS-published about, contact, shipping, refund-policy |
 | `src/app/(flow)/` | Focused flow pages (minimal chrome): cart, checkout, `checkout/return`, buy, product detail |
 | `src/app/api/` | Route Handlers (trusted server operations), see §6 |
+| `src/app/sitemap.ts`, `src/app/robots.ts` | Crawler files, generated from the catalog, published CMS pages and blog posts |
 | `src/app/admin/` | Staff admin panel (own layout, `login`, and the protected `(panel)` group), see §11 |
 | `src/proxy.ts` | Admin only: refreshes the httpOnly admin session and redirects visitors with no session to the login page |
 | `src/app/pay/razorpay/`, `src/app/pay/sandbox/` | Razorpay checkout hand-off page; dev-only fake gateway page |
@@ -49,6 +50,8 @@ How the system is put together and why. For setup and day-to-day use see [README
 | `src/lib/services/` | Client-side service layer: `contracts.ts` (interfaces), `repositories.ts` (backend switch), `supabase/*` (RLS reads), `api.ts` + `checkout.ts` (calls to `/api/*`), `mappers.ts`, `unavailable.ts`, `mock/` (demo catalog) |
 | `src/lib/{types,validation,config,orders,formatters,commerce,stores,hooks}` | Domain types, zod schemas, config (`commerce.ts`, `env.ts`), status metadata, pricing helpers, cart store, hooks |
 | `src/lib/cloudinary.ts` | Builds the resized Cloudinary delivery URL (safe on both sides), see §8 |
+| `src/lib/blog/` | Blog posts as typed Markdown files, listed in `index.ts` |
+| `src/lib/analytics.ts` | The shop events sent to the Tag Manager data layer, see §8 |
 | `supabase/migrations/` | `0001` schema, `0002` RLS, `0003` functions, `0004` demo catalog, `0005` pg_cron, `0006` admin access + audit log, `0007` catalog / stock ledger / Storage, `0008` order admin + promotions, `0009` store settings, `0010` storefront content |
 | `supabase/certs/` | Pinned Supabase root CA for verified TLS |
 | `scripts/` | `db-migrate`, `db-verify` (73 checks), `api-verify` (100 checks), `admin-verify` (+ `.catalog/.orders/.inventory/.cms/.settings` modules), `r2-verify` (live R2 checks), `catalog-import` + `catalog-products` + `catalog-r2` (real products and their pictures), `admin-bootstrap`, `db-url` helper |
@@ -119,7 +122,7 @@ Lock order everywhere: **products (by id) → orders → payments → reservatio
 ### 5.2 Payment confirmation
 
 - **Webhook** (`/api/payments/webhook/[provider]`): read raw body → adapter verifies signature (constant-time) *before* parsing → `finalize_payment` → `payment_events` insert dedupes by `(provider, event_id)`.
-- **Browser return** (`/checkout/return?order=…`): the page loads the order (RLS read for accounts, tracking-token lookup for guests) and polls every 2.5 s for up to 90 s while the payment is `pending`/`initiated`. It shows success only when the server-side record says `paid`, then clears the cart. Failed → Retry Payment.
+- **Browser return** (`/checkout/return?order=…`): the page loads the order (RLS read for accounts, tracking-token lookup for guests) and polls every 2.5 s for up to 90 s while the payment is `pending`/`initiated`. It shows success only when the server-side record is placed (`isOrderPlaced`: paid and on the fulfilment timeline), then clears the cart; a paid but cancelled order shows a refund notice. Failed → Retry Payment.
 - **`/api/payments/verify`**: for gateways that hand a signed proof back through the browser (e.g. Razorpay's `razorpay_signature`). It re-verifies with the adapter and applies the same idempotent `finalize_payment`; the redirect alone is never trusted.
 - **Retry** (`/api/orders/retry-payment`): same order, new or resumed attempt, hold refreshed. Parallel retries cannot create two live attempts (partial unique index).
 

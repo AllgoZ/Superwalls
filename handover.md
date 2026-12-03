@@ -1,10 +1,23 @@
 # SuperWalls – Handover
 
-**Last updated:** 2026-12-03 · **Branch:** `main` · **Commits:** the initial commit, the Admin CMS / storefront-content work, (2026-12-01) Cloudflare R2, Razorpay and the catalog import, and (2026-12-02) the checkout simplification, phone UI and speed work, admin session hardening, the R2 upload fix and these docs, all pushed to `origin/main` (see `git log`). The `product images/` folder (about 21 MB) is **not** in git, so keep a copy: it is needed to re-run the import. No secrets are in tracked files.
+**Last updated:** 2026-12-03 · **Branch:** `main` · **Commits:** all code through the blog and search-engine work (`5a5fb88`, 2026-12-03) is pushed to `origin/main` and live (see §8 and `git log`). The `product images/` folder (about 21 MB) is **not** in git, so keep a copy: it is needed to re-run the import. No secrets are in tracked files.
 
-## Current status (2026-12-02, end of day)
+## Current status (2026-12-03)
 
-**Live:** `https://www.superwalls.in` on Vercel (function region `bom1`), Supabase in Mumbai (`ap-south-1`), Razorpay with live keys, images on Cloudflare R2 (`https://images.superwalls.in`). The admin panel is live at `/admin/login` with one super admin. Everything below is committed and pushed to `main`.
+**Live:** `https://www.superwalls.in` on Vercel (function region `bom1`), Supabase in Mumbai (`ap-south-1`), Razorpay with live keys, images on Cloudflare R2 (`https://images.superwalls.in`). The admin panel is live at `/admin/login` with one super admin.
+
+**Seen on the live site on 2026-12-03:** the six real products; free delivery above ₹299 on the home page; `/sitemap.xml` (19 addresses, all answering 200) and `/robots.txt`. Still wrong or missing: Privacy and Terms show the built-in placeholder text, which calls the shop a demo that takes no payment; About, Contact, Shipping and Refund are not published (404); `super-sponge-2-pack` is still ₹1.
+
+### Added 2026-12-03
+
+- **Google Tag Manager** (`GTM-N9769SMB`), excluded on `/admin`, `/pay` and `/track` (README "Google Tag Manager"). The live site ships the loader. A headless run on a local production build showed it requested only on the intended pages.
+- **Shop events** (view item through purchase) in `src/lib/analytics.ts`; checked in a headless browser with every `/api/*` call answered by the test (no order created): all fired as expected, `purchase` only for a placed order and not again on reload. Not checked: the Buy Now sheet's Add to Cart, the cart's remove/undo buttons, a real payment.
+- **Blog and search engines:** `/blog` with ten posts, `/sitemap.xml`, `/robots.txt`, canonical links and structured data. On a local production build all 19 sitemap pages loaded with matching canonicals, 25 internal links resolved, and the blog did not scroll sideways at 280 and 360 px.
+- **Google Analytics:** a property and web stream exist; GA4 reported "Data collection isn't active" and no data has been confirmed. The likely reason is that the Tag Manager container has no published Google tag (the container's contents have not been checked). Steps: [prompts/google_setup_guide.md](prompts/google_setup_guide.md).
+- **Capacity test** (local report `prompts/load_test_report.md`, untracked): the live site was not load tested (Vercel allows that only on Enterprise). Checkout load is untested. Read the report's summary before launch (it includes a hosting plan decision).
+- `typecheck`, `lint` and `build` were clean. `db:verify`, `api:verify` and `admin:verify` were not run (the only server-code change is a canonical link in `cms-page.tsx`).
+
+### Added 2026-12-02
 
 - **Database:** a new Supabase project in Mumbai replaced the Tokyo one (migrations 0001-0010 via `db:migrate`; the six real products imported at stock 100, demo products hidden). **Vercel must use the transaction pooler (port 6543) in `SUPABASE_DB_URL`.** The session pooler allows only 15 connections in total; frozen serverless instances held all of them and broke admin pages, checkout and tracking. Local scripts and `.env.local` stay on the session pooler (5432). The app's SQL uses only transaction-scoped features (temp tables with `on commit drop`, `pg_advisory_xact_lock`), so it works on both.
 - **Checkout** asks only for mobile, PIN code, city and state (form order: name, mobile, PIN + city, house/flat, area, state with Tamil Nadu first, delivery instructions; nothing labelled "optional"). No email: a guest is `<mobile>@guest.invalid` (`src/lib/guest-identity.ts`), a missing name is "Customer". The 1-2-3 progress sits in the header. An order counts as placed only when the payment is verified (`isOrderPlaced`); paid-but-cancelled shows a refund notice. "My Orders" lists paid/refunded orders plus the newest payable unpaid one. A stale "you started a payment" notice is cleared by asking the server.
@@ -12,19 +25,18 @@
 - **Storefront speed and phones:** one cached server catalogue (`getCatalogue`, tag `products`, 60 s) feeds home, product page and the related row; the browser keeps a saved catalogue snapshot for the cart. Swipe gallery, "You may also like" row, product-page quantity selector bound to the cart (0 removes), shorter hero and no heading/filter chips on phones, stacked buttons fixed (`w-full sm:flex-1`, outline buttons now show their border). See Architecture 5.2b.
 - **Admin sessions:** only a definite refusal from Supabase Auth ends a session; transient failures retry and then show a reload prompt (Architecture 5.2c). Watch Vercel logs for `[admin-session]` lines.
 - **Image uploads (R2):** the admin upload failed with "The image couldn't be saved" because the body was sent without `Content-Length` and R2 answers `411 MissingContentLength`; `putR2Object` now declares it. `r2:verify` runs outside Next and cannot see this, so test uploads through `/api/admin/upload`. The error now includes R2's short reason (`403 SignatureDoesNotMatch` wrong secret, `401 Unauthorized` wrong key id, `403 AccessDenied` wrong bucket or token scope, `could not reach storage` wrong endpoint). Verified end to end on 2026-12-02 (2.1 MB PNG through the route to R2, then set as primary of "Combo: 4 Film Rolls + 2 Free Sponges" through the live admin).
-- **Data to restore:** `super-sponge-2-pack` was set to Rs 1 in the admin on 2026-12-02 (likely a payment test; stock 98): restore Rs 149 before launch. That product's gallery has the duplicate test upload plus the original import picture.
-- **Not run since the move and these changes:** `db:verify`, `api:verify`, `admin:verify` (`api:verify` needs the demo products published and `PAYMENT_PROVIDER=sandbox`; ask first). The api-verify script gained email-free and minimal-address checks that have never been run.
-- **Open:** Next.js 16.4.2 security notice (needs the owner's consent to upgrade; patched in 16.4.5 or later); WhatsApp integration (the owner's next project: phone-number account plus order and tracking messages); hide the `@guest.invalid` identity in admin's email column; the claim-by-verified-email path no longer matches new guest orders (token claim still works); refunds, emails, password-reset UI. The admin password was shared in a chat: change it. Local audit and plan reports (`prompts/arch_*`, `prompts/cloudflarev1*`, `prompts/checkout_*`, `prompts/ux_perf_plan.md`) are deliberately untracked.
 
+### Open
 
-**2026-12-03:**
+- **Data to restore:** `super-sponge-2-pack` was set to Rs 1 in the admin on 2026-12-02 (likely a payment test; stock 98): restore Rs 149. Sales figures in Analytics are wrong until then. That product's gallery also has a duplicate test upload next to the original import picture.
+- **Legal pages:** publish real Privacy, Terms, Shipping and Refund pages; the Privacy page should mention analytics and cookies.
+- **Verify suites** not run since the database move and the later changes: `db:verify`, `api:verify`, `admin:verify` (`api:verify` needs the demo products published and `PAYMENT_PROVIDER=sandbox`; ask first). The api-verify script gained email-free and minimal-address checks that have never been run.
+- **Next.js 16.4.2 security advisory:** upgrading needs the owner's consent (§4 item 8).
+- **Passwords:** rotate the admin and database passwords if not done yet (§4 items 1 and 2).
+- **Later work:** WhatsApp integration (the owner's next project: phone-number account plus order and tracking messages); hide the `@guest.invalid` identity in the admin's email column; the claim-by-verified-email path no longer matches new guest orders (the token claim still works); refunds, emails, password-reset UI.
+- Local audit and plan reports (`prompts/arch_*`, `prompts/cloudflarev1*`, `prompts/checkout_*`, `prompts/load_test_report.md`, `prompts/ux_perf_plan.md`) are deliberately untracked.
 
-- **Google Tag Manager** (`GTM-N9769SMB`) added to the shop; excluded on `/admin`, `/pay` and `/track` (README "Google Tag Manager"). `typecheck`, `lint`, `build` clean; a headless run on a local production build showed it requested only on the intended pages. Not verified: that the container is published and receives data (this machine's DNS blocks `googletagmanager.com`). **Shop events** (view item through purchase) added in `src/lib/analytics.ts`; checked in a headless browser with every `/api/*` call answered by the test (no order created): all fired as expected, `purchase` only for a placed order and not again on reload. Not checked: the Buy Now sheet's Add to Cart, the cart's remove/undo buttons, a real payment, and receipt in GA4. Still to do: publish tags in the container (README), mention analytics and cookies in the Privacy page, restore the Super Sponge price so sales values are right.
-- **Capacity test** (local report `prompts/load_test_report.md`, untracked): the live site was not load tested (Vercel allows that only on Enterprise). Checkout load is untested. Read the report's summary before launch (it includes a hosting plan decision).
-
-**2026-12-03, search and blog:** added `/blog` with ten posts, `/sitemap.xml`, `/robots.txt`, canonical links and structured data. `typecheck`, `lint`, `build` clean; on a local production build all 19 sitemap pages loaded with matching canonicals, 25 internal links resolved, and the blog did not scroll sideways at 280 and 360 px. `db:verify`, `api:verify` and `admin:verify` not run (the only server-code change is a canonical link in `cms-page.tsx`). The owner should still read the posts ([prompts/blog_plan.md](prompts/blog_plan.md)), then follow [prompts/google_setup_guide.md](prompts/google_setup_guide.md). A GA4 web stream exists; no data had been confirmed (the Tag Manager container needs a published Google tag). Privacy and Terms still show demo text.
-
-**Next thing to do:** change the admin password and restore the Super Sponge price, deploy this commit (it fixes admin uploads), re-run the verify suites (§2 notes), then clear "Before launch" in §11 and start the WhatsApp work.
+**Next thing to do:** restore the Super Sponge price and publish the legal pages, publish the Google tags and submit the sitemap, re-run the verify suites (§2 notes), then clear "Before launch" in §11 and start the WhatsApp work.
 
 Read order for a newcomer: [README.md](README.md) → [Architecture.md](Architecture.md) → [Admin-CMS.md](Admin-CMS.md) → this file. Agent rules: [CLAUDE.md](CLAUDE.md). The original spec is [prompts/supabase_integration.md](prompts/supabase_integration.md); the admin brief is [prompts/cms.md](prompts/cms.md) and its plan [prompts/cms-plan.md](prompts/cms-plan.md).
 
@@ -32,12 +44,14 @@ Read order for a newcomer: [README.md](README.md) → [Architecture.md](Architec
 
 | Area | State |
 |---|---|
-| Storefront UI (home, product, cart, buy-now, help, legal) | Done. Homepage banners/sections/footer, category filter, FAQs, contact details and legal pages are now **managed from the admin panel** |
+| Storefront UI (home, product, cart, buy-now, help, legal, blog) | Done. Homepage banners/sections/footer, category filter, FAQs, contact details and legal pages are **managed from the admin panel**; blog posts are code |
+| **Analytics** | Tag Manager and shop events are **live in the code**; publishing the tags inside Tag Manager and confirming data in GA4 are still to do |
+| **Search engines** | Sitemap, robots.txt, canonical links, structured data and ten blog posts are **live**; Search Console setup is the owner's step |
 | Supabase schema, RLS, SQL functions, pg_cron | **Done and applied** (migrations 0001–0010) |
 | Guest + registered checkout (3-step design kept) | Done. Now also: coupon box in the review step, delivery rules from the database |
 | Payment lifecycle, inventory reservation, guest tracking/claim, auth | Done, tested with the sandbox gateway |
 | **Admin CMS** (`/admin`) | **Built**: login + roles, dashboard, products, categories, orders, customers, inventory, promotions, banners/sections/footer, pages, FAQs, reports + CSV, settings, team, activity log. See [Admin-CMS.md](Admin-CMS.md) |
-| **Media storage: Cloudflare R2** | **Live.** Bucket `superwalls`, public at `https://images.superwalls.in`; `r2:verify` 13/13. An admin upload through `/api/admin/upload` to real R2 was verified on 2026-12-02 after fixing the missing `Content-Length` (see Current status); the live site needs that fix deployed |
+| **Media storage: Cloudflare R2** | **Live.** Bucket `superwalls`, public at `https://images.superwalls.in`; `r2:verify` 13/13. An admin upload through `/api/admin/upload` to real R2 was verified on 2026-12-02 after fixing the missing `Content-Length`, including through the live admin (see Current status) |
 | **Razorpay** | **Live keys and webhook configured on Vercel** (the webhook answers `401` to unsigned calls). Test keys work locally (§10). Do one small real order to confirm money flows |
 | **Production hosting** | **Vercel (`bom1`) + Supabase Mumbai**, transaction pooler (port 6543) for the app; custom domain `www.superwalls.in` (apex redirects to www; Cloudflare DNS, DNS-only for the site, proxied for images) |
 | **Admin panel on the live domain** | **Working** (`/admin/login`, one super admin). Session handling hardened against transient Supabase failures |
@@ -45,8 +59,8 @@ Read order for a newcomer: [README.md](README.md) → [Architecture.md](Architec
 | **Real catalog** | **Imported on 2026-12-01 (§11).** Six products in three categories, 12 pictures on R2, 100 units each; the six demo products are unpublished |
 | **Refunds** | **Not built.** Cancelling a paid order restocks it and flags the payment `refund_required`; nothing is refunded or claimed as refunded |
 | Transactional emails / WhatsApp sending, password reset UI | **Not built** (notification switches only store preferences) |
-| Legal text, contact details, delivery settings | **Placeholders** until staff enter them in the admin panel (contact fields start empty on purpose) |
-| Browser end-to-end testing of the UI (storefront **and** admin) | **Mostly not done.** Browser runs so far: a Razorpay test payment, success and failure (§10), and phone-sized headless screenshots of the home, product and cart pages (§11). Everything else was verified over HTTP; tablet layouts and the admin panel have not been eyeballed |
+| Legal text, contact details, delivery settings | Delivery and contact details entered in the admin panel; **legal and policy pages not published** (Privacy and Terms still show demo text) |
+| Browser end-to-end testing of the UI (storefront **and** admin) | **Mostly not done.** Browser runs so far: a Razorpay test payment, success and failure (§10), phone-sized headless screenshots of the home, product and cart pages (§11), and on 2026-12-03 headless checks of the shop events and the blog. Everything else was verified over HTTP; tablet layouts and the admin panel have not been eyeballed |
 
 **Practical consequence today:** the live shop shows the six real products (6 published, 3 categories, 1 staff member; a few Razorpay test orders exist from 2026-12-02, so clear test data before launch). Locally (`PAYMENT_PROVIDER=razorpay`, test keys) checkout takes Razorpay test payments. A production build with test keys returns `503 PAYMENT_NOT_CONFIGURED` and creates nothing, by design.
 
@@ -68,6 +82,8 @@ Notes: the session pooler of the new project allows only 15 connections in total
 
 **Since then:** on 2026-12-01 `typecheck`, `lint` and `build` were clean, `r2:verify` passed 13/13 and the catalog checks in §11 passed. `db:verify`, `api:verify` and `admin:verify` were last run (partly) on 2026-11-30 (§10), **before** the image allow-list in `media.ts` gained Cloudinary; they have not been run since.
 
+On 2026-12-03 `typecheck`, `lint` and `build` were clean for the Tag Manager and blog commits; the three database-backed suites were again not run.
+
 ## 3. Environment and accounts
 
 - **Supabase project** (region ap-south-1, Mumbai, since 2026-12-02; the earlier Tokyo and Sydney projects were replaced). Values are in git-ignored `.env.local`; `.env.example` is a credential-free template. **No new environment variable was added by the admin CMS.**
@@ -85,16 +101,19 @@ Notes: the session pooler of the new project allows only 15 connections in total
 
 Numbers are kept stable because other sections refer to them. Most urgent: **1** and **2** (rotate passwords) and **9** (repository visibility), then **7** (before launch), **8** (security upgrade) and **3** (live payments).
 
-0. **Cloudflare R2: live.** Deploy the `Content-Length` fix and confirm an upload from the live admin works. Rotate the S3 token if it was ever pasted into a chat.
+0. **Cloudflare R2: live.** An upload from the live admin was verified on 2026-12-02. Rotate the S3 token if it was ever pasted into a chat.
 1. **First super admin: done** (the account is listed in the admin panel under Settings → Team). **Rotate its password:** Supabase → Authentication → Users → reset password. Further staff: they sign up at `/signup`, then a super admin invites them under Settings → Team. To provision an admin on a fresh database see [Admin-CMS.md](Admin-CMS.md) §1.
-2. **Rotate the database password** (it was exposed in a chat on 2026-12-02; check whether this was done). Then update `SUPABASE_DB_URL` in `.env.local` (session pooler, URL-encode special characters) **and** in Vercel (transaction pooler, port 6543), and redeploy.
-3. **Take Razorpay live** (README "Payment gateway setup" and [prompts/razorpay-plan.md](prompts/razorpay-plan.md)).
+2. **Rotate the database password** if not done since 2026-12-02. Then update `SUPABASE_DB_URL` in `.env.local` (session pooler, URL-encode special characters) **and** in Vercel (transaction pooler, port 6543), and redeploy.
+3. **Razorpay is live** (keys and webhook set on Vercel). Still to confirm: one small real payment, refunded from the Razorpay dashboard (README "Payment gateway setup" and [prompts/razorpay-plan.md](prompts/razorpay-plan.md)).
 4. **Supabase dashboard:** Auth → URL Configuration (Site URL + redirect URLs); keep **Confirm email ON** (guest-claim-by-verified-email and admin invitations both depend on it); configure **custom SMTP**; confirm `pg_cron` and job `superwalls-expire-reservations`.
-5. In the admin panel: enter the real **store, contact, delivery** settings and publish real **Privacy / Terms / Shipping / Refund** pages. Set the WhatsApp number in Settings → Contact (or `NEXT_PUBLIC_WHATSAPP_NUMBER`).
+5. In the admin panel: check the **store, contact, delivery** settings (delivery fee and minimum order included) and publish real **Privacy / Terms / Shipping / Refund** pages. Set the WhatsApp number in Settings → Contact (or `NEXT_PUBLIC_WHATSAPP_NUMBER`).
 6. Review the pushed work and open a PR/branch flow if you want review before further changes (it was committed straight to `main` on request).
 7. **Before launch** (§11): fix the misspelled roll labels in the ₹399 and ₹499 posters, confirm the stock figures, and enter real delivery settings.
-8. **Approve the Next.js security upgrade.** The project is on 16.4.2, which has published security advisories (`npm audit`; fixed in 16.4.6). It has not been run: `next upgrade --agent=security` can work in the current folder or in a separate Git worktree (a worktree would not contain the untracked `product images/` folder).
+8. **Approve the Next.js security upgrade.** The project is on 16.4.2; `npm audit` (2026-12-03) lists `next` 16.0.0 to 16.4.4 as affected, so go to 16.4.5 or later. It also reports advisories in other packages. The upgrade has not been run: `next upgrade --agent=security` can work in the current folder or in a separate Git worktree (a worktree would not contain the untracked `product images/` folder).
 9. **Decide whether the GitHub repository should stay public** (GitHub → Settings → General → Change repository visibility). Making it private does not recall anything already copied.
+10. **Connect Analytics and Search Console** ([prompts/google_setup_guide.md](prompts/google_setup_guide.md)): publish the Google tag and the shop-events tag in Tag Manager, verify the domain in Search Console and submit the sitemap.
+11. **Read the ten blog posts** and confirm the product claims ([prompts/blog_plan.md](prompts/blog_plan.md)). They are already live.
+12. **Decide the hosting plan** before launch (summary of the local report `prompts/load_test_report.md`).
 
 ## 5. Decisions that are settled (do not relitigate without the owner)
 
@@ -119,13 +138,13 @@ Numbers are kept stable because other sections refer to them. Most urgent: **1**
 1. **Clear the "Before launch" list** (§11, §4 item 7).
 2. **Re-run the verify suites** (`db:verify`, `api:verify`, `admin:verify`), which are behind the code (§2). First read the gotchas in §7: demo products, the debug line, test coupons and R2 test uploads.
 3. **Upgrade Next.js** (§4 item 8), then re-run `typecheck`, `lint`, `build` and the verify scripts.
-4. **Try an admin image upload against R2** (§4 item 0).
+4. **Finish the Analytics and Search Console setup** (§4 item 10), then watch GA4 Realtime during one real order.
 5. **Tidy up:** remove the leftover debug line in `scripts/admin-verify.catalog.mjs` (§7), and decide whether `product images/` belongs in the repository.
 6. **First-run acceptance in a real browser:** sign in as super admin, create a category and product with images, publish, check the storefront; place a sandbox order as guest and as a customer; walk it through fulfilment; cancel one; edit a banner, FAQ and a policy page; create a coupon and use it. Check phone and tablet widths for both storefront and admin (not yet eyeballed).
 7. **Razorpay follow-ups:** move the §10 Razorpay checks into the repo (`api:verify` covers only the sandbox), and consider a reconciliation job for payments whose browser verification and webhook were both lost.
 8. **Refunds:** a flow that consumes `refund_required` orders (surfaced in the dashboard, notification bell and order list), calls `refundPayment`, sets `refunded_paise` and moves the payment to `refunded` / `partially_refunded`. Revenue already subtracts `refunded_paise`.
 9. **Emails / WhatsApp:** order confirmation with the private tracking link, shipping updates, password reset UI, custom SMTP. The notification switches and the audit log are ready for it.
-10. **Ops:** deploy env vars (§3), `NEXT_PUBLIC_SITE_URL` (also used by the admin same-origin check), verify `clientIp()` behind the host's proxy, schedule `/api/cron/expire-reservations` if needed, monitor `refund_required` and stuck `pending_payment` orders.
+10. **Ops:** deploy env vars (§3), `NEXT_PUBLIC_SITE_URL` (also used by the admin same-origin check), verify `clientIp()` behind the host's proxy, schedule `/api/cron/expire-reservations` if needed, monitor `refund_required` and stuck `pending_payment` orders, and load test checkout against a separate staging Supabase project (never the live site).
 11. Possible admin polish: drag-and-drop ordering, product image deletion from Storage, per-product SEO preview, saved report views.
 
 ## 7. Gotchas
@@ -155,6 +174,8 @@ Numbers are kept stable because other sections refer to them. Most urgent: **1**
 
 Commits of 2026-12-01: `98ab7b6` Razorpay, `42b9fbb` R2 storage and catalog import, `344d835` "Demo price" line removed, `7e64d19` documents. Everything earlier is in `83434e0` (Admin CMS) and `2697313` (initial).
 
+Commits of 2026-12-02: `fc5667f` checkout and order status, `6c8db53` phone UI and speed, `a6d5eee` admin sessions, `9849f7f` R2 upload fix (plus the docs commits `70e52d4`, `7ebda2e`). Commits of 2026-12-03: `3b580c0` Tag Manager and shop events, `5a5fb88` blog, sitemap, robots.txt and structured data.
+
 - **Database:** `supabase/migrations/0001–0010`, `supabase/certs/`, `scripts/*`.
 - **Server (storefront):** `src/lib/server/**` (except `admin/`), `src/app/api/**` (except `admin/`).
 - **Admin server:** `src/lib/server/admin/**` (session, op dispatcher, `ops/*`, `queries/*`, exports, revenue, media), `src/app/api/admin/**`, `src/proxy.ts`, `src/lib/admin/**` (shared permissions, schemas, helpers).
@@ -166,6 +187,8 @@ Commits of 2026-12-01: `98ab7b6` Razorpay, `42b9fbb` R2 storage and catalog impo
 - **Razorpay (2026-11-30):** `src/lib/server/payments/razorpay.ts` (new), `payments/index.ts`, `src/app/api/payments/razorpay/session/route.ts` (new), `src/app/pay/razorpay/page.tsx` (new), `src/components/checkout/razorpay-pay.tsx` (new), `src/lib/checkout/contract.ts`, `.env.example`, `prompts/razorpay-plan.md` (new).
 - **Cloudinary catalog (2026-11-30):** `scripts/catalog-products.mjs` and `scripts/catalog-import.mjs` (new), `src/lib/cloudinary.ts` (new), `src/components/common/product-image.tsx`, `src/lib/server/admin/media.ts`, `next.config.ts`, `.env.example`, `package.json` (`catalog:import`), `prompts/cloudinary-plan.md` (new), `product images/` (source pictures).
 - **Catalog on R2 (2026-12-01):** `scripts/catalog-r2.mjs` (new), `scripts/catalog-import.mjs` (provider switch), `prompts/r2-catalog-plan.md` (new), docs. No change under `src/`.
+- **Analytics (2026-12-03):** `src/components/common/google-tag-manager.tsx`, `src/lib/analytics.ts`, `src/lib/hooks/use-track-event.ts`, `src/components/shop/track-view-item.tsx`, `gtmId` in `src/lib/config/site.ts`, calls in the product, cart, checkout and return components.
+- **Blog and search (2026-12-03):** `src/lib/blog/**`, `src/app/(main)/blog/**`, `src/app/sitemap.ts`, `src/app/robots.ts`, `src/components/common/json-ld.tsx`, canonical links on public pages, `prompts/blog_plan.md`, `prompts/google_setup_guide.md`.
 
 ## 9. Cloudflare R2 media storage (added 2026-11-16)
 
@@ -186,7 +209,7 @@ Commits of 2026-12-01: `98ab7b6` Razorpay, `42b9fbb` R2 storage and catalog impo
 
 **Provider choice: settled on 2026-12-01 (R2).** Supabase Storage stays as the config fallback. Accepted trade-off: with R2 the upload route's permission check is the only write gate. Switching later does not break existing images (both URL prefixes stay allowed), but moving old objects needs a copy-and-rewrite script that does not exist. The comparison made on 2026-11-16 is in Git history (this file at `7e64d19`).
 
-**Not verified:** an upload through the admin panel against real R2.
+**Verified on 2026-12-02:** an upload through the admin panel against real R2, after the `Content-Length` fix (see Current status).
 
 ## 10. Razorpay (added 2026-11-30)
 
@@ -228,4 +251,4 @@ Commits of 2026-12-01: `98ab7b6` Razorpay, `42b9fbb` R2 storage and catalog impo
 - Misspelled roll labels in the artwork: "Portecen" on 399.jpeg, "Portectont" on 499.jpeg. Replace the files and re-run the import.
 - Several photos show a blue cloth that no listing includes.
 - 100 units each is an opening figure, not a stock count.
-- Delivery fee (₹49) and free-delivery threshold (₹499) are still the defaults; Terms and Privacy still carry demo wording until staff publish their own.
+- Confirm the delivery fee and minimum order (the live home page showed free delivery above ₹299 on 2026-12-03); Terms and Privacy still carry demo wording until staff publish their own.

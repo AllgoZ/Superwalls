@@ -7,7 +7,7 @@ Two business decisions are final and shape everything below:
 - **Checkout:** guest checkout **and** registered-customer checkout.
 - **Payment:** **online only**. There is no Cash on Delivery.
 
-> **Status.** The backend (schema, RLS, inventory, payment lifecycle, guest security) is implemented and verified, and a staff **Admin CMS** at `/admin` now manages the catalog, orders, stock, coupons, storefront content, reports and team (see [Admin-CMS.md](Admin-CMS.md)). **No real payment gateway is connected yet**, because the provider has not been chosen. Until one is, checkout says "online payment isn't set up yet" and creates no orders; nothing pretends a payment succeeded. The catalog is still **demo data** until staff replace it in the admin panel.
+> **Status (2026-12-03).** The shop is live at `https://www.superwalls.in` with Razorpay payments, six real products, a staff **Admin CMS** at `/admin` (see [Admin-CMS.md](Admin-CMS.md)), Google Tag Manager and a blog. Without a configured gateway, checkout says "online payment isn't set up yet" and creates no orders; nothing pretends a payment succeeded. Open items (legal pages, refunds, verification runs) are in [handover.md](handover.md).
 
 ## Documentation
 
@@ -29,7 +29,7 @@ npm run db:migrate             # create / update the database schema
 npm run dev                    # http://localhost:3000
 ```
 
-Requires Node 20+ (developed on Node 24). Scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `db:migrate`, `db:verify`, `api:verify`, `admin:bootstrap`, `admin:verify`, `r2:verify`.
+Requires Node 20+ (developed on Node 24). Scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `db:migrate`, `db:verify`, `api:verify`, `admin:bootstrap`, `admin:verify`, `r2:verify`, `catalog:import`.
 
 **Admin panel:** create your own account at `/signup`, confirm the email, then `npm run admin:bootstrap -- --email you@example.com` and sign in at `/admin/login`. Details in [Admin-CMS.md](Admin-CMS.md).
 
@@ -111,6 +111,8 @@ Re-running refreshes pictures, text and prices (overwriting admin-panel edits to
 | `/track` | Guest order lookup (order number + tracking code) |
 | `/login`, `/signup`, `/profile` | Auth, saved addresses, profile |
 | `/help`, `/privacy`, `/terms` | FAQ (from the admin panel) and legal pages (built-in text until staff publish their own) |
+| `/blog`, `/blog/[slug]` | Blog posts (kept in the code) |
+| `/sitemap.xml`, `/robots.txt` | Files for search engines |
 | `/about`, `/contact`, `/shipping`, `/refund-policy` | Pages that exist once staff publish them in the admin panel (404 until then) |
 | `/admin/*` | **Staff only.** Dashboard, products, categories, orders, customers, inventory, promotions, content, pages, FAQs, reports, settings, team, activity log. Not linked from the storefront, `noindex`, and protected by its own login |
 | `/pay/razorpay` | Opens Razorpay's checkout for an order the server created |
@@ -122,7 +124,7 @@ Re-running refreshes pictures, text and prices (overwriting admin-panel edits to
 ### Guest checkout (no account)
 
 1. Browse and add to cart.
-2. **Step 1:** name, mobile, **email**, full address.
+2. **Step 1:** delivery details; only mobile, PIN code, city and state are required, and no email is asked (see "What checkout asks for").
 3. **Step 2:** review items, address and the final amount (priced by the server), then pay online.
 4. The server creates a *pending-payment* order, holds the stock, opens a gateway session; the browser goes to the gateway.
 5. **Step 3:** after the gateway, `/checkout/return` asks the server for the order. Success is shown **only when the server reports the payment as verified**.
@@ -139,7 +141,7 @@ The product page has a swipeable gallery (native scroll-snap), a "You may also l
 
 ### What checkout asks for
 
-Only four things are required: **mobile number, PIN code, city and state**. Name, house/street, area and delivery instructions are shown as optional fields (a missing name is stored as "Customer"). **No email is collected**. The 1-2-3 progress sits in the page header. A leftover "you started a payment" notice is shown only while the server says that order still awaits payment; a paid or cancelled order is forgotten (and a paid one empties its basket). A guest is identified by the mobile number (the server stores a stable `<mobile>@guest.invalid` identity, which also drives the coupon "once per customer" rule and is never shown to the customer or sent to Razorpay). An order is **placed only when the server has verified the payment**; the status page and "My Orders" show success only for a paid order that reached `placed` or later. A paid order that was cancelled (sold out while paying) shows a refund notice instead. "My Orders" lists paid and refunded orders plus the newest unpaid one that can still be paid; failed and abandoned attempts are not listed.
+Only four things are required: **mobile number, PIN code, city and state**. Name, house/street, area and delivery instructions may be left empty (the form does not label them "optional"); a missing name is stored as "Customer". **No email is collected**. The 1-2-3 progress sits in the page header. A leftover "you started a payment" notice is shown only while the server says that order still awaits payment; a paid or cancelled order is forgotten (and a paid one empties its basket). A guest is identified by the mobile number (the server stores a stable `<mobile>@guest.invalid` identity, which also drives the coupon "once per customer" rule and is never shown to the customer or sent to Razorpay). An order is **placed only when the server has verified the payment**; the status page and "My Orders" show success only for a paid order that reached `placed` or later. A paid order that was cancelled (sold out while paying) shows a refund notice instead. "My Orders" lists paid and refunded orders plus the newest unpaid one that can still be paid; failed and abandoned attempts are not listed.
 
 ### Account creation after a guest order
 
@@ -171,7 +173,7 @@ cart ─▶ POST /api/checkout ─▶ order(pending_payment) + stock reserved �
 - **Order (fulfilment) status:** `pending_payment, placed, confirmed, processing, shipped, out_for_delivery, delivered, cancelled`. Kept separate. An order becomes `placed` only inside `finalize_payment`.
 - **A redirect or client callback never marks anything paid.** `/api/payments/verify` re-checks the provider signature server-side and then uses the same idempotent finalisation.
 - **Failure:** no success page; the order and its cart are preserved; **Retry Payment** reuses the *same order* and opens a new (or resumes the live) attempt. The database allows at most one live attempt per order, so double-clicks and parallel retries cannot create duplicates.
-- **Cart:** cleared only on the return page after the server confirms `paid`.
+- **Cart:** cleared only after the server shows the order as placed (verified paid, `isOrderPlaced`).
 - **Idempotency:** checkout is keyed by a client key derived from basket + contact + address; the same key always resolves to the same order (and a different customer reusing a key is rejected).
 - **Late / odd events** are handled in SQL: duplicate webhooks (no-op), wrong amount (never marks paid, flags `refund_required`), payment after expiry (re-reserves stock if possible), sold out meanwhile (order cancelled, `refund_required`), double payment (flagged), `failed` after `paid` (ignored).
 
@@ -239,8 +241,8 @@ To add another provider, implement `PaymentGateway` ([types.ts](src/lib/server/p
 | Command | What it proves |
 |---|---|
 | `npm run db:verify` | 73 database checks: 12-way oversell race, idempotency, expiry, webhook replay, amount mismatch, late payments, guest isolation, claim rules, RLS and privilege denials for owner / other user / anonymous |
-| `npm run api:verify` (needs `npm run dev`) | 100 end-to-end checks against the running app: guest + registered checkout, validation and tampering, token isolation, rate limiting, failed payment → retry → success, forged callbacks, duplicate/forged/tampered webhooks, inventory over HTTP, RLS via PostgREST as a real signed-in user, claims, cron auth |
-| `npm run admin:verify` (needs `npm run dev`) | 367 checks on the admin CMS: sign-in and roles, every module, unauthorised API calls, validation, stock and coupon races, checkout enforcement, storefront sync, content sanitisation, revenue correctness |
+| `npm run api:verify` (needs `npm run dev`) | End-to-end checks against the running app (100 at the last run; newer checks have not been run): guest + registered checkout, validation and tampering, token isolation, rate limiting, failed payment → retry → success, forged callbacks, duplicate/forged/tampered webhooks, inventory over HTTP, RLS via PostgREST as a real signed-in user, claims, cron auth |
+| `npm run admin:verify` (needs `npm run dev`) | Checks on the admin CMS (367 at the last full run, 2026-10-27): sign-in and roles, every module, unauthorised API calls, validation, stock and coupon races, checkout enforcement, storefront sync, content sanitisation, revenue correctness |
 | `npm run typecheck`, `npm run lint`, `npm run build` | Clean |
 
 Covers the 17 acceptance scenarios. **Not covered by these scripts:** browser UI flows. `api:verify` runs on the sandbox gateway, so set `PAYMENT_PROVIDER=sandbox` for it. The Razorpay path was checked separately with test keys on 2026-11-30 (see [handover.md](handover.md) §10).
@@ -249,7 +251,7 @@ Covers the 17 acceptance scenarios. **Not covered by these scripts:** browser UI
 
 (Status, owners of each action and a prioritised plan are in [handover.md](handover.md).)
 
-**Refunds** (the interface and `refund_required` flags exist; the admin panel flags cancelled paid orders but cannot refund them); transactional emails and WhatsApp messages (notification switches only store preferences); password reset UI; the real catalog, delivery policy and legal pages, which staff now enter through the admin panel.
+**Refunds** (the interface and `refund_required` flags exist; the admin panel flags cancelled paid orders but cannot refund them); transactional emails and WhatsApp messages (notification switches only store preferences); password reset UI. The real policy pages still have to be written and published in the admin panel.
 
 ## Brand assets
 

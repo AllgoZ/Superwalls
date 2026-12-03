@@ -25,9 +25,9 @@
 | 9 | `kitchen-cleaning-routine` | kitchen cleaning routine | Habit |
 | 10 | `festive-deep-cleaning-checklist` | Pongal / Diwali cleaning checklist | Seasonal |
 
-## Owner review before publishing
+## Owner review (the posts are live)
 
-1. Read all ten. They are drafts until you approve them.
+1. Read all ten. They went live on 2026-12-03 and have not been approved yet; a change needs a code edit and a deploy.
 2. Confirm the product facts above are true, especially "heat resistant", "waterproof" and "non-scratch".
 3. Cleaning advice is general household practice, not tested by SuperWalls. Remove anything you disagree with.
 4. Pick one tagline: the packaging says "Clean and Happy Life", the site says "Cleaner Homes, Happy Life".
@@ -40,6 +40,6 @@
 - Real customer questions to answer in new posts.
 - Tamil versions of the best posts, written or checked by a Tamil speaker.
 
-## Rhythm after launch
+## Rhythm from here
 
 One or two good posts a month, chosen from the queries Search Console shows. Update an existing post rather than writing a near copy. Many thin pages made at once can count against a site under Google's spam policies.

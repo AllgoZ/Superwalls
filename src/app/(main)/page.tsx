@@ -1,11 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { JsonLd } from "@/components/common/json-ld";
 import { ProductCardSkeleton } from "@/components/common/states";
 import { Hero } from "@/components/shop/hero";
 import { HeroBanners } from "@/components/shop/hero-banners";
 import { BrandIntro, FeatureStrip, PromoStrip, SiteFooter, SupportCallout } from "@/components/shop/home-sections";
 import { CatalogueSeed } from "@/components/shop/catalogue-seed";
 import { ProductCard } from "@/components/shop/product-card";
+import { siteConfig } from "@/lib/config/site";
 import { resolveSupport } from "@/lib/config/support";
 import { getActiveCategories, getHomeBanners, getPublicSettings, getVisibleSections, type PublicCategory, type PublicSection } from "@/lib/server/content";
 import { getCatalogue } from "@/lib/server/catalogue";
@@ -90,6 +93,9 @@ function ProductGridSkeleton() {
   );
 }
 
+// Category filters and tracking parameters are the same page to search engines.
+export const metadata: Metadata = { alternates: { canonical: "/" } };
+
 export default async function HomePage({ searchParams }: PageProps<"/">) {
   // All of these are cached and tagged, so they sit in the static shell and refresh the moment an admin edits them.
   const [banners, sections, settings, categories] = await Promise.all([getHomeBanners(), getVisibleSections(), getPublicSettings(), getActiveCategories()]);
@@ -100,6 +106,24 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
 
   return (
     <div className="space-y-8 md:space-y-12">
+      {/* Tells search engines which site and organisation the name "SuperWalls" refers to. */}
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "Organization",
+              "@id": `${siteConfig.url}/#organization`,
+              name: siteConfig.name,
+              alternateName: "Super Walls",
+              url: siteConfig.url,
+              logo: `${siteConfig.url}/brand/icon-512.png`,
+              sameAs: settings.footer.socialLinks.map((link) => link.href).filter((href) => href.startsWith("https://")),
+            },
+            { "@type": "WebSite", name: siteConfig.name, alternateName: "Super Walls", url: siteConfig.url, publisher: { "@id": `${siteConfig.url}/#organization` } },
+          ],
+        }}
+      />
       {banners.length > 0 ? (
         <HeroBanners banners={banners} />
       ) : hero ? (

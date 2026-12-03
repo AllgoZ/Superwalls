@@ -77,6 +77,13 @@ The shop loads the Tag Manager container set as `gtmId` in [src/lib/config/site.
 
 Anyone who can publish in the container can run scripts on the shop, checkout included, so limit who has that access.
 
+## Blog and search engines
+
+- **Blog:** `/blog` and `/blog/<slug>`. Posts are files in [src/lib/blog/posts/](src/lib/blog/posts/), listed in [src/lib/blog/index.ts](src/lib/blog/index.ts); adding or editing one needs a deploy (there is no admin screen). The body is Markdown without images or tables. State only product facts that the packaging or listings support.
+- **`/sitemap.xml`** ([sitemap.ts](src/app/sitemap.ts)): home, help, blog, published products and published CMS pages. **`/robots.txt`** ([robots.ts](src/app/robots.ts)) keeps crawlers off account, cart, checkout and admin pages.
+- The public address used in canonical links and structured data is `siteConfig.url`. Brand markup is on the home page; its `sameAs` list comes from the footer's social links.
+- Connecting Search Console and Analytics: [prompts/google_setup_guide.md](prompts/google_setup_guide.md).
+
 ## Catalog import
 
 The real products and their pictures are imported from the `product images/` folder (folder name = price in rupees; names and text in [scripts/catalog-products.mjs](scripts/catalog-products.mjs), plan in [prompts/r2-catalog-plan.md](prompts/r2-catalog-plan.md)).

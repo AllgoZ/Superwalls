@@ -6,7 +6,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { resolveSupport } from "@/lib/config/support";
 import { getActiveFaqs, getPublicSettings, type PublicFaq } from "@/lib/server/content";
 
-export const metadata: Metadata = { title: "Help & Support" };
+export const metadata: Metadata = { title: "Help & Support", alternates: { canonical: "/help" } };
 
 /** Shown only if the FAQ list can't be loaded at all (for example when running without a database). */
 const FALLBACK_FAQS: PublicFaq[] = [

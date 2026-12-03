@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ComponentProps } from "react";
 import ReactMarkdown from "react-markdown";
+import { cn } from "@/lib/utils";
 
 /**
  * Renders CMS-authored Markdown safely. It never injects raw HTML: `skipHtml` drops any HTML in the source,
@@ -33,9 +34,9 @@ function SafeLink({ href, children }: ComponentProps<"a">) {
   return <>{children}</>;
 }
 
-export function Markdown({ children }: { children: string }) {
+export function Markdown({ children, className }: { children: string; className?: string }) {
   return (
-    <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
+    <div className={cn("space-y-3 text-sm leading-relaxed text-muted-foreground", className)}>
       <ReactMarkdown
         skipHtml
         components={{

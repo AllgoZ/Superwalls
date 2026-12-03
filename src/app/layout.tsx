@@ -18,6 +18,8 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(siteConfig.url),
+  openGraph: { siteName: siteConfig.name, locale: "en_IN", type: "website", images: ["/brand/logo-full.png"] },
   title: {
     default: `${siteConfig.name} – ${siteConfig.tagline}`,
     template: `%s | ${siteConfig.name}`,

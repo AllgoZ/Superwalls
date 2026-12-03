@@ -11,6 +11,7 @@ export async function cmsMetadata(slug: PageSlug, fallbackTitle: string): Promis
   const page = await getPublishedPage(slug);
   return {
     title: page?.seoTitle || page?.title || fallbackTitle,
+    alternates: { canonical: `/${slug}` },
     ...(page?.seoDescription ? { description: page.seoDescription } : {}),
   };
 }

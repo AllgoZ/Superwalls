@@ -123,6 +123,8 @@ function FooterLink({ href, label }: { href: string; label: string }) {
 export function SiteFooter({ settings }: { settings: PublicSettings }) {
   const { footer, store, contact } = settings;
   const links = [...footer.usefulLinks, ...footer.policyLinks];
+  // The blog is part of the code, so its link does not depend on the footer settings.
+  if (!links.some((link) => link.href === "/blog")) links.push({ label: "Blog", href: "/blog" });
   const description = footer.description || store.tagline || siteConfig.tagline;
   const phone = contact.supportPhone || store.contactPhone;
   const email = contact.supportEmail || store.contactEmail;

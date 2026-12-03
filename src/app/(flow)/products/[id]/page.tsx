@@ -21,6 +21,7 @@ export async function generateMetadata({ params }: PageProps<"/products/[id]">):
   return {
     title: product.seoTitle || product.name,
     description: product.seoDescription || product.tagline || undefined,
+    alternates: { canonical: `/products/${product.id}` },
   };
 }
 

@@ -71,6 +71,8 @@ The dashboard shows a block only when the role may see its data (an order manage
 - **Paid:** stock goes back on the shelf (ledger entry), the payment is flagged `refund_required`, and the order stays `paid` until a refund is actually processed by the gateway.
 - A cancelled or delivered order is final; repeat cancellation is refused.
 
+**WhatsApp messages** (order page): each notification with its status, time, failure reason and Meta message id. **Retry** (needs `orders.update`, audited) queues a failed or unsent one again; a sent one can't be repeated. Sending follows Settings → Notifications.
+
 ### How revenue is counted
 
 Defined once in [revenue.ts](src/lib/server/admin/revenue.ts) and used by the dashboard, reports, customers and exports. Money counts as **realised revenue** only when the order's `payment_status` is `paid` or `partially_refunded` (set by `finalize_payment` from a verified event), the order is **not cancelled**, and `paid_at` is set; its value is `total − refunded`. Pending, failed, cancelled-unpaid and fully refunded orders never count; paid-then-cancelled orders are shown separately as *awaiting refund*. Each order is one row, so a replayed payment event cannot double count. Days are India time (`Asia/Kolkata`); revenue is attributed to the day the payment was verified, orders to the day they were created.
@@ -110,10 +112,10 @@ BASE_URL=http://localhost:3457 npm run admin:verify
 
 ## 6. Outstanding configuration
 
-- Provision the first super admin (section 1) and keep **Confirm email ON** in Supabase Auth.
+- The first super admin exists; on a fresh database provision one (section 1). Keep **Confirm email ON** in Supabase Auth.
 - Fill **Settings → Store / Contact / Delivery** with the real details: nothing is invented, so contact fields start empty.
-- Publish real **Privacy** and **Terms** pages (Pages). The six real products were imported on 2026-12-01 (handover §11); the demo products are unpublished.
-- **Image storage (Cloudflare R2):** set up locally on 2026-12-01 (`npm run r2:verify` passes). A deployed environment needs the five `R2_*` variables; without them uploads use the Supabase bucket below.
+- Publish real **Privacy** and **Terms** pages (Pages). The six real products were imported on 2026-12-01 (handover §11); the demo products have been deleted.
+- **Image storage (Cloudflare R2):** live (an upload from the live admin was verified on 2026-12-02). A deployed environment needs the five `R2_*` variables; without them uploads use the Supabase bucket below.
 - The Storage bucket `catalog` and its policies are created by migration 0007 (legacy/fallback uploads; existing images keep working). If a migration environment can't write to `storage.*`, create the public bucket manually and add the four `catalog_staff_*` policies from that file.
-- Notifications (email/WhatsApp) are **not** connected; the switches only store preferences.
-- Refund processing and a payment gateway are future phases; until then `refund_required` orders must be handled outside the system.
+- **Notifications:** email is not connected. WhatsApp is built but not live (README "WhatsApp order messages"); its three switches, all off at first, are *Order confirmation* (confirmed and cancelled), *Shipping updates* (shipped, out for delivery) and *Delivery updates* (delivered).
+- Refund processing is not built: handle `refund_required` orders in the Razorpay dashboard.

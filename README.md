@@ -29,7 +29,7 @@ npm run db:migrate             # create / update the database schema
 npm run dev                    # http://localhost:3000
 ```
 
-Requires Node 20+ (developed on Node 24). Scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `db:migrate`, `db:verify`, `api:verify`, `admin:bootstrap`, `admin:verify`, `r2:verify`, `catalog:import`.
+Requires Node 20+ (developed on Node 24). Scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `db:migrate`, `db:verify`, `api:verify`, `admin:bootstrap`, `admin:verify`, `r2:verify`, `whatsapp:check`, `catalog:import`.
 
 **Admin panel:** create your own account at `/signup`, confirm the email, then `npm run admin:bootstrap -- --email you@example.com` and sign in at `/admin/login`. Details in [Admin-CMS.md](Admin-CMS.md).
 
@@ -52,6 +52,9 @@ See [.env.example](.env.example). Server-only values never carry a `NEXT_PUBLIC_
 | `R2_ENDPOINT`, `R2_BUCKET` | server | Cloudflare R2 S3 endpoint (`https://<account-id>.r2.cloudflarestorage.com`) and bucket name. Not secret. |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | **server** | R2 S3 API token (Object Read & Write, limited to the one bucket). Setting either turns R2 uploads on; then all five R2 values are required. |
 | `R2_PUBLIC_URL` | server | Public base URL of the bucket (custom domain, or the `r2.dev` URL for development). Decides which image URLs are accepted and shown. |
+| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_API_VERSION` | **server** | Meta WhatsApp Cloud API (see "WhatsApp order messages"). The token is a secret. |
+| `WHATSAPP_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | **server** | Meta webhook signature and verification. |
+| `WHATSAPP_TEST_RECIPIENTS` | server | Test numbers. Outside Vercel production only these are messaged; leave empty in production. |
 
 No service-role key is used anywhere. Privileged work runs on the server's own Postgres connection (below), so there is nothing privileged to leak to the frontend.
 
@@ -64,6 +67,18 @@ Images uploaded in the admin panel (product images, category images, banners, th
 - **Fallback and legacy:** with no R2 credentials, uploads keep going to the Supabase Storage bucket `catalog`. URLs that already point at that bucket remain valid, so nothing has to be migrated.
 - **No CORS setup is needed:** uploads are server to R2, and the storefront loads images through `next/image`.
 - Uploaded objects are immutable (`Cache-Control: public, max-age=31536000, immutable`, unique keys) and are never deleted by the app.
+
+## WhatsApp order messages
+
+Customers who leave the box "Send me order updates from SuperWalls on WhatsApp" ticked (ticked by default, on the review step) can receive: order confirmed, shipped, out for delivery, delivered and cancelled, for **paid** orders only. Messages go to the **mobile number entered at checkout** with the delivery address, for guests and signed-in customers alike (not a profile number); only Indian mobile numbers are sent to.
+
+**Status (2026-12-05): not sending yet.** The code is committed and pushed, but its deployment is not confirmed. Migration `0011` is applied, and the five templates mapped in [templates.ts](src/lib/server/whatsapp/templates.ts) are approved by Meta. Still needed: the variables above in the hosting environment, the Meta webhook, and the switches in **Settings → Notifications** turned on (all start off). There is no DTDC connection yet, so there is no tracking number or expected delivery date and the **shipped message is skipped**; the other messages follow payment and the admin status buttons.
+
+- `npm run whatsapp:check` (read-only, sends nothing) shows the number, webhook subscription and templates of the configured account. A number can only send the templates of **its own** WhatsApp Business Account.
+- The admin order page lists each message (status, time, failure reason, Meta id) with **Retry** for failed or unsent ones.
+- Temporary failures retry with backoff. Retries need `GET /api/cron/whatsapp` (bearer `CRON_SECRET`) called every few minutes by a scheduler, or the Retry button.
+- Delivery and read receipts arrive at `/api/webhooks/whatsapp`. Configure it in Meta only after deploying.
+- Setup, open items and the test procedure: [prompts/metawhatsapp-plan.md](prompts/metawhatsapp-plan.md).
 
 ## Google Tag Manager
 
@@ -125,7 +140,7 @@ Re-running refreshes pictures, text and prices (overwriting admin-panel edits to
 
 1. Browse and add to cart.
 2. **Step 1:** delivery details; only mobile, PIN code, city and state are required, and no email is asked (see "What checkout asks for").
-3. **Step 2:** review items, address and the final amount (priced by the server), then pay online.
+3. **Step 2:** review items, address and the final amount (priced by the server), then pay online. A pre-ticked box here asks for WhatsApp order updates.
 4. The server creates a *pending-payment* order, holds the stock, opens a gateway session; the browser goes to the gateway.
 5. **Step 3:** after the gateway, `/checkout/return` asks the server for the order. Success is shown **only when the server reports the payment as verified**.
 
@@ -201,11 +216,12 @@ cart ─▶ POST /api/checkout ─▶ order(pending_payment) + stock reserved �
 | Payment session | `beginPayment()` → gateway adapter `createPaymentSession` → `record_payment_session` |
 | Retry | `POST /api/orders/retry-payment` → `begin_payment_attempt` |
 | Verification / webhook | `POST /api/payments/verify`, `POST /api/payments/webhook/[provider]` → `finalize_payment` |
+| WhatsApp messages | database trigger → `whatsapp_messages` → sent after the response; receipts at `/api/webhooks/whatsapp`, retries at `GET /api/cron/whatsapp` (see "WhatsApp order messages") |
 | Guest tracking | `POST /api/orders/track` → `get_guest_order` |
 | Guest → account | `POST /api/orders/claim` → `claim_guest_orders` |
 | Expiry | `expire_reservations` (pg_cron, lazy, `GET /api/cron/expire-reservations`) |
 
-Schema and functions live in [supabase/migrations](supabase/migrations) (`0001` tables, `0002` RLS, `0003` functions, `0004` demo catalog seed, `0005` cron, `0006` admin access + audit log, `0007` catalog / stock ledger / image bucket, `0008` order admin + promotions, `0009` store settings, `0010` storefront content). `npm run db:migrate` applies them all; they are idempotent.
+Schema and functions live in [supabase/migrations](supabase/migrations) (`0001` tables, `0002` RLS, `0003` functions, `0004` demo catalog seed (skipped once the database has real products), `0005` cron, `0006` admin access + audit log, `0007` catalog / stock ledger / image bucket, `0008` order admin + promotions, `0009` store settings, `0010` storefront content, `0011` WhatsApp). `npm run db:migrate` applies them all; they are idempotent.
 
 Coupons: `POST /api/coupons/validate` previews a code for a cart; `create_checkout_order` re-validates it under a lock and stores the discount. Delivery rules (fee, free-delivery threshold, minimum order, serviceable PIN codes/cities) come from the database (`store_settings.delivery`, edited in the admin panel), not from code.
 
@@ -245,13 +261,13 @@ To add another provider, implement `PaymentGateway` ([types.ts](src/lib/server/p
 | `npm run admin:verify` (needs `npm run dev`) | Checks on the admin CMS (367 at the last full run, 2026-10-27): sign-in and roles, every module, unauthorised API calls, validation, stock and coupon races, checkout enforcement, storefront sync, content sanitisation, revenue correctness |
 | `npm run typecheck`, `npm run lint`, `npm run build` | Clean |
 
-Covers the 17 acceptance scenarios. **Not covered by these scripts:** browser UI flows. `api:verify` runs on the sandbox gateway, so set `PAYMENT_PROVIDER=sandbox` for it. The Razorpay path was checked separately with test keys on 2026-11-30 (see [handover.md](handover.md) §10).
+Covers the 17 acceptance scenarios. **Not covered by these scripts:** browser UI flows. `api:verify` runs on the sandbox gateway, so set `PAYMENT_PROVIDER=sandbox` for it. It also buys the demo products, which the current database no longer has: run it against a separate database without real products. The Razorpay path was checked separately with test keys on 2026-11-30 (see [handover.md](handover.md) §10).
 
 ## Not built yet
 
 (Status, owners of each action and a prioritised plan are in [handover.md](handover.md).)
 
-**Refunds** (the interface and `refund_required` flags exist; the admin panel flags cancelled paid orders but cannot refund them); transactional emails and WhatsApp messages (notification switches only store preferences); password reset UI. The real policy pages still have to be written and published in the admin panel.
+**Refunds** (the interface and `refund_required` flags exist; the admin panel flags cancelled paid orders but cannot refund them); transactional emails; the DTDC courier connection (WhatsApp messages are built but not live, see "WhatsApp order messages"); password reset UI. The real policy pages still have to be written and published in the admin panel.
 
 ## Brand assets
 

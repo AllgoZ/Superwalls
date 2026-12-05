@@ -52,7 +52,8 @@ How the system is put together and why. For setup and day-to-day use see [README
 | `src/lib/cloudinary.ts` | Builds the resized Cloudinary delivery URL (safe on both sides), see §8 |
 | `src/lib/blog/` | Blog posts as typed Markdown files, listed in `index.ts` |
 | `src/lib/analytics.ts` | The shop events sent to the Tag Manager data layer, see §8 |
-| `supabase/migrations/` | `0001` schema, `0002` RLS, `0003` functions, `0004` demo catalog, `0005` pg_cron, `0006` admin access + audit log, `0007` catalog / stock ledger / Storage, `0008` order admin + promotions, `0009` store settings, `0010` storefront content |
+| `src/lib/server/whatsapp/`, `src/lib/whatsapp/` | WhatsApp Cloud API client, template mapping, dispatcher and webhook handling; shared names |
+| `supabase/migrations/` | `0001` schema, `0002` RLS, `0003` functions, `0004` demo catalog (seeds only a database without real products), `0005` pg_cron, `0006` admin access + audit log, `0007` catalog / stock ledger / Storage, `0008` order admin + promotions, `0009` store settings, `0010` storefront content, `0011` WhatsApp consent, message log and queue trigger |
 | `supabase/certs/` | Pinned Supabase root CA for verified TLS |
 | `scripts/` | `db-migrate`, `db-verify` (73 checks), `api-verify` (100 checks), `admin-verify` (+ `.catalog/.orders/.inventory/.cms/.settings` modules), `r2-verify` (live R2 checks), `catalog-import` + `catalog-products` + `catalog-r2` (real products and their pictures), `admin-bootstrap`, `db-url` helper |
 | `product images/` | Source pictures for the catalog import; the folder name is the price in rupees (deliberately not tracked in git) |
@@ -64,7 +65,7 @@ Import rule: anything under `src/lib/server/` starts with `import "server-only"`
 
 | Table | Purpose / key constraints |
 |---|---|
-| `products` | `id text pk`, `price_paise`, `stock`, `stock_reserved`, `sort_order`, `is_active`, `is_demo` (marks the seeded demo rows). `CHECK (stock_reserved <= stock)` makes overselling impossible. Public read of active rows. |
+| `products` | `id text pk`, `price_paise`, `stock`, `stock_reserved`, `sort_order`, `is_active`, `is_demo` (marks demo rows; the live database has none). `CHECK (stock_reserved <= stock)` makes overselling impossible. Public read of active rows. |
 | `profiles` | 1:1 with `auth.users` (created by trigger). User may update `full_name`, `mobile` only. |
 | `addresses` | Per-user saved addresses; a trigger keeps exactly one default. |
 | `orders` | `customer_type` (`guest`/`registered`), `user_id` (restrict), contact, `address_snapshot`, `payment_status`, `order_status`, amounts in paise, `idempotency_key` (unique), `guest_tracking_token_hash`. Constraints: `orders_ownership` (registered ⇒ owner and no token; guest ⇒ token and no owner) and `total = subtotal − discount + delivery`. |
@@ -170,6 +171,8 @@ Lock order everywhere: **products (by id) → orders → payments → reservatio
 | `/api/payments/razorpay/session` | POST | Key id, server amount and (for the order's owner) contact prefill for `/pay/razorpay`; 404 unless Razorpay is active |
 | `/api/payments/sandbox/{session,complete}` | GET / POST | Dev-only fake gateway (404 in production) |
 | `/api/cron/expire-reservations` | GET | Optional cron fallback, bearer `CRON_SECRET` |
+| `/api/webhooks/whatsapp` | GET / POST | Meta's verification handshake and signed delivery receipts (§7a) |
+| `/api/cron/whatsapp` | GET | Sends due queued messages, bearer `CRON_SECRET` |
 | `/api/coupons/validate` | POST | Cart preview of a coupon (server prices the cart; rate limited) |
 | `/api/admin/auth/login`, `/api/admin/auth/logout` | POST | Staff session (httpOnly cookies) |
 | `/api/admin/op/[name]` | POST | The single admin mutation dispatcher (see §11) |
@@ -185,6 +188,17 @@ Every handler goes through `handle()` in `src/lib/server/http.ts`: maps `ApiErro
 **Razorpay** (`razorpay.ts`): `createPaymentSession` creates a Razorpay order (receipt = our payment id, automatic capture) and redirects to `/pay/razorpay`, which loads `checkout.js`. `verifyPayment` checks `HMAC(order_id|payment_id, key secret)`, fetches the payment, captures it if only authorised, and reports `paid` only when captured. `handlePaymentWebhook` checks `X-Razorpay-Signature` over the raw body with the webhook secret and maps `payment.captured` / `order.paid` to paid and `payment.failed` to failed. The `eventId` is `<event>:<payment id>` from the signed body (the event-id header is unsigned). `payment_events` stores a trimmed record without contact details. In production the adapter needs a live key and the webhook secret. `refundPayment` is not implemented.
 
 The **sandbox** adapter (HMAC-SHA256 signed webhooks, local pay page) exists only so the full path can be tested; `isSandboxEnabled()` is false when `NODE_ENV=production`. To add a real provider, see README "Payment gateway setup".
+
+## 7a. WhatsApp order messages
+
+- **Queue.** An `after insert` trigger on `order_status_events` (migration 0011) adds a row to `whatsapp_messages` for `placed`, `shipped`, `out_for_delivery`, `delivered` and `cancelled`, only when `orders.whatsapp_opt_in` and `paid_at` are set and the gateway isn't the sandbox. `unique (order_id, notification_type)` is the duplicate guard. The trigger catches its own errors, so it can't roll back a payment or a status change. Payment and order functions are unchanged.
+- **Recipient.** The row copies `orders.customer_phone`, which `startCheckout` sets from the mobile number entered with the delivery address (not the account profile). The dispatcher sends only to Indian mobile numbers.
+- **Send.** `applyPaymentEvent` and the two admin order operations call `scheduleWhatsApp`, which uses Next's `after()`: nothing waits for Meta. Rows are claimed with `for update skip locked`. Temporary errors back off (1, 5, 30, 120 minutes, 5 attempts); permanent ones stop; a lost answer is marked failed, never resent automatically; rows older than 24 hours are skipped.
+- **Guards.** Admin notification switches; outside `VERCEL_ENV=production` only `WHATSAPP_TEST_RECIPIENTS` are messaged (local and live share one database).
+- **Receipts.** `/api/webhooks/whatsapp` checks `X-Hub-Signature-256` over the raw body and only moves a status forward.
+- **Consent** is written after order creation by a separate, non-fatal update, so checkout works even before the migration is applied.
+- **Templates.** [templates.ts](src/lib/server/whatsapp/templates.ts) maps each notification to a template by name, language and named variables. A message with a missing value or mapping is skipped, never sent incomplete; with no DTDC integration that includes every shipped message.
+- **Status (2026-12-05).** Committed and pushed; deployment not confirmed. Migration `0011` is applied and the five templates are approved. State and open steps: [handover.md](handover.md).
 
 ## 8. Client architecture
 
@@ -217,7 +231,7 @@ The storefront crops product pictures to a square (`object-cover`), which is why
 | Concern | Mechanism |
 |---|---|
 | Privileged credentials never in browser | No service-role key; DB URL is server-only; `server-only` import guard; build output scanned for secrets |
-| Secrets out of version control | Values live only in the git-ignored `.env.local` and the host's environment; `.env.example` carries names only. The repository is public, so tracked files must hold no credential or personal detail |
+| Secrets out of version control | Values live only in the git-ignored `.env.local` and the host's environment; `.env.example` carries names only. The repository has been public (private since 2026-12-05), so tracked files must hold no credential or personal detail |
 | Verified transport to DB | pg over TLS with pinned Supabase root CA, `rejectUnauthorized` stays on |
 | Tamper-proof amounts | Server/DB recompute totals and compare to live prices; DB CHECK on totals |
 | No overselling | `CHECK (stock_reserved <= stock)` + ordered row locks |
@@ -229,13 +243,15 @@ The storefront crops product pictures to a square (`object-cover`), which is why
 | Test or half-configured gateway in production | Razorpay is active in production only with a `rzp_live_` key and the webhook secret; the sandbox is refused |
 | Double submit / double pay | Idempotency key, one live attempt per order, idempotent `finalize_payment` |
 | Abuse | DB-backed rate limits on checkout, retry, track, claim, verify |
+| WhatsApp credentials and receipts | Token and app secret are server-only; webhook signature checked over the raw body; numbers are masked in logs |
+| Unwanted or duplicate messages | Opt-in and paid order required; one row per order and type; only test numbers outside Vercel production |
 | Image storage credentials | R2 key pair is server-only, scoped to one bucket; in the app only the permission-checked upload route uses it (the hand-run `catalog-r2` and `r2-verify` scripts also do); never `NEXT_PUBLIC_`. No browser CORS rule is needed |
 | Cloudinary credentials | API key and secret are server-only and used by the import script alone; the app never reads them |
 | Image URL integrity | `assertAllowedImageUrl` accepts only our R2 public prefix, the Supabase bucket prefix, our own Cloudinary cloud and bundled `/products/*`; rejects dot segments, query/fragment, backslashes, encoded slashes and look-alike hosts |
 
 ## 10. Verification
 
-`npm run db:verify` (73 DB checks incl. a 12-way oversell race and RLS denials), `npm run api:verify` (100 HTTP checks against `npm run dev` with the sandbox gateway and the demo products published), `npm run admin:verify` (admin CMS: sessions and roles, every module, direct unauthorised calls, stock/coupon races, checkout enforcement, storefront synchronisation, content sanitisation, revenue correctness; 367 checks at the last full run, 2026-10-27, before the R2 checks were added), `npm run r2:verify` (live Cloudflare R2: signed upload, public delivery, anonymous writes refused; needs the `R2_*` variables; it uploads from a plain script, so it cannot see problems that only occur inside Next.js, such as the `411 MissingContentLength` fixed on 2026-12-02: also test `/api/admin/upload` itself), `npm run catalog:import -- --dry-run` (catalog files only; changes nothing), plus `typecheck`, `lint`, `build`. The database runs on Supabase in Mumbai (`ap-south-1`, moved from Tokyo on 2026-12-02; the app's Vercel functions run in `bom1`); the pooler allows 15 session connections, so run `db:verify` while the dev server is idle. In a real browser, only the Razorpay test payment (netbanking success and failure) and phone-sized headless views of the home, product and cart pages have been run; the other UI flows have not. The Razorpay checks are not yet in the repo, and `db:verify`, `api:verify` and `admin:verify` have not been run since the 2026-11-30 change to the image allow-list. Current results and known harness limits: [handover.md](handover.md).
+`npm run db:verify` (73 DB checks incl. a 12-way oversell race and RLS denials), `npm run api:verify` (100 HTTP checks at the last run, against `npm run dev` with the sandbox gateway and the demo products published, so it needs a database that still seeds them: the live one no longer does), `npm run admin:verify` (admin CMS: sessions and roles, every module, direct unauthorised calls, stock/coupon races, checkout enforcement, storefront synchronisation, content sanitisation, revenue correctness; 367 checks at the last full run, 2026-10-27, before the R2 checks were added), `npm run r2:verify` (live Cloudflare R2: signed upload, public delivery, anonymous writes refused; needs the `R2_*` variables; it uploads from a plain script, so it cannot see problems that only occur inside Next.js, such as the `411 MissingContentLength` fixed on 2026-12-02: also test `/api/admin/upload` itself), `npm run catalog:import -- --dry-run` (catalog files only; changes nothing), plus `typecheck`, `lint`, `build`. The database runs on Supabase in Mumbai (`ap-south-1`, moved from Tokyo on 2026-12-02; the app's Vercel functions run in `bom1`); the pooler allows 15 session connections, so run `db:verify` while the dev server is idle. In a real browser, only the Razorpay test payment (netbanking success and failure) and phone-sized headless views of the home, product and cart pages have been run; the other UI flows have not. The Razorpay checks are not yet in the repo, and `db:verify`, `api:verify` and `admin:verify` have not been run since the 2026-11-30 change to the image allow-list. The repository has no automated WhatsApp send test (`api:verify` only checks that the two routes refuse unsigned or unauthorised calls, and has not been run with them). Current results and known harness limits: [handover.md](handover.md).
 
 ## 11. Admin CMS (summary)
 
@@ -256,6 +272,8 @@ Full guide: [Admin-CMS.md](Admin-CMS.md). The panel is a second trust zone in th
 - **Refunds** – cancelling a paid order flags it `refund_required`. The interface method exists, but the Razorpay adapter does not implement it; issuing the refund and setting `refunded_paise` / `refunded` status is not built.
 - **Reconciliation** – none scheduled: a payment is recorded by the browser verification or the webhook.
 - **Emails** (confirmation, tracking link) and **password reset** – not built; rely on Supabase Auth mail, which needs custom SMTP before launch.
-- **Catalog and delivery settings** – the six real products were imported on 2026-12-01 (the demo rows remain, unpublished). Delivery rules come from `store_settings.delivery` (admin panel); `src/lib/config/commerce.ts` is only the fallback. There is no automatic discount, only coupons.
+- **Courier** – no DTDC integration: fulfilment is moved by hand and there is no tracking number or expected delivery date.
+- **WhatsApp retries** need a scheduler calling `/api/cron/whatsapp`, or the Retry button; none is configured.
+- **Catalog and delivery settings** – the six real products were imported on 2026-12-01; the demo rows have since been deleted. Delivery rules come from `store_settings.delivery` (admin panel); `src/lib/config/commerce.ts` is only the fallback. There is no automatic discount, only coupons.
 - **Rate limits** are per IP; behind a proxy confirm `clientIp()` reads the right header for the host.
 - **Image delivery** – production should serve R2 through a custom domain (the `r2.dev` URL is rate-limited and meant for development). Moving to another domain later means rewriting the stored URLs. Uploaded objects are never deleted. R2 pictures are resized by the Next.js image optimiser (check the host's limits and pricing for it).

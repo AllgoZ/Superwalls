@@ -114,6 +114,6 @@ Indexing takes days to weeks. Nothing here guarantees a ranking.
 
 ## Fix before asking Google to look
 
-- Super Sponge price is Rs 1 on the live shop; restore it.
+- Check product prices (the Super Sponge was Rs 1 for a while).
 - Publish real Privacy, Terms, Shipping and Refund pages (admin → Pages). Privacy and Terms still say it is a demo with no real payments.
 - Mention analytics and cookies in the Privacy page.

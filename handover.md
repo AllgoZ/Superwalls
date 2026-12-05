@@ -1,12 +1,32 @@
 # SuperWalls – Handover
 
-**Last updated:** 2026-12-03 · **Branch:** `main` · **Commits:** all code through the blog and search-engine work (`5a5fb88`, 2026-12-03) is pushed to `origin/main` and live (see §8 and `git log`). The `product images/` folder (about 21 MB) is **not** in git, so keep a copy: it is needed to re-run the import. No secrets are in tracked files.
+**Last updated:** 2026-12-05 · **Branch:** `main` · **Commits:** all code, including WhatsApp messaging (`a3bb5e4`, `0171443`, 2026-12-05), is pushed to `origin/main`. **The WhatsApp commits are not confirmed live** (see Current status). The `product images/` folder (about 21 MB) is **not** in git, so keep a copy: it is needed to re-run the import. No secrets are in tracked files.
 
-## Current status (2026-12-03)
+## Current status (2026-12-05)
+
+### Changed 2026-12-05
+
+- **Database:** `db:migrate` ran on the live database (0001–0011, all ok). Migration `0011` was already in place before this run (function identical to the file, trigger on). Afterwards: six real products with unchanged stock, saved settings unchanged, no demo products, no WhatsApp rows, all notification switches off.
+- **Demo products:** gone from the database (the activity log shows "Deleted 6 product(s)" on 2 and 3 December). Migration `0004` now seeds them only into a database without real products; before this, every `db:migrate` brought them back **published**. The fresh-database path of the new guard has not been run. Consequence: `api:verify` cannot run against this database (§7).
+- **WhatsApp templates:** `npm run whatsapp:check` shows all five **approved**; names, languages and variables match `templates.ts`.
+- **Recipient number:** confirmed in the code that messages go to the mobile number entered at checkout with the address; no change was needed.
+- **Repository and deployment:** the owner made the repository **private** and reported that Vercel (free Hobby plan) blocked the deployment of the 2026-12-05 push. On Hobby, a private repository deploys only commits authored by the Hobby team's owner ([Vercel docs](https://vercel.com/docs/deployments/troubleshoot-project-collaboration)). The owner changed a setting and asked for another push. To confirm a deployment: `/api/webhooks/whatsapp` answers 403 once the WhatsApp code is live, 404 before (it was 404 when this was written).
+- **Checks before the push:** `typecheck`, `lint`, `build` clean; no `.env.local` value found in the committed additions.
+- **First real send:** one `order_confirmed` with made-up test values went to the test number and Meta accepted it. It was sent by a throwaway script using `client.ts` and `templates.ts`, so the trigger, dispatcher and webhook are still untested; arrival on the phone is not confirmed here. A second one to a different test number was also accepted the same day.
 
 **Live:** `https://www.superwalls.in` on Vercel (function region `bom1`), Supabase in Mumbai (`ap-south-1`), Razorpay with live keys, images on Cloudflare R2 (`https://images.superwalls.in`). The admin panel is live at `/admin/login` with one super admin.
 
-**Seen on the live site on 2026-12-03:** the six real products; free delivery above ₹299 on the home page; `/sitemap.xml` (19 addresses, all answering 200) and `/robots.txt`. Still wrong or missing: Privacy and Terms show the built-in placeholder text, which calls the shop a demo that takes no payment; About, Contact, Shipping and Refund are not published (404); `super-sponge-2-pack` is still ₹1.
+**Seen on the live site on 2026-12-03:** the six real products; free delivery above ₹299 on the home page; `/sitemap.xml` (19 addresses, all answering 200) and `/robots.txt`. Still wrong or missing: Privacy and Terms show the built-in placeholder text, which calls the shop a demo that takes no payment; About, Contact, Shipping and Refund are not published (404); `super-sponge-2-pack` was back at ₹149 later that day.
+
+### WhatsApp order messages (built 2026-12-03, pushed 2026-12-05: **deployment not confirmed, not sending to customers**)
+
+- **Built:** opt-in box at checkout (pre-ticked, owner's choice), migration `0011`, queue trigger, Cloud API service, webhook, cron route, admin order card with retry, `npm run whatsapp:check`. Plan and test procedure: [prompts/metawhatsapp-plan.md](prompts/metawhatsapp-plan.md).
+- **Checked:** `typecheck`, `lint`, `build`; 51 checks against an in-memory Postgres with all 11 migrations and a faked Meta (a throwaway harness, not in the repository); the checkbox at 360 and 280 px with every `/api/*` call faked. **Not run:** `db:verify`, `api:verify` (three new refusal checks added), `admin:verify`, any message from a real order.
+- **Meta, seen on 2026-12-05:** the number is connected (quality green, limit tier 250); five templates (`order_confirmed`, `order_shipped`, `order_out_for_delivery`, `order_delivered`, `order_cancelled`; English, Utility) are mapped in `templates.ts` and **all approved**; no app is subscribed for webhooks yet. One test number is set in `.env.local`. Copies the owner made in a second account (no number) are unused.
+- **What customers will see:** the sender is the number's registered display name, which is not "SuperWalls" (the message header says SuperWalls), and the confirmation writes the amount with ₹ after the number, as in the owner's wording. The out-for-delivery and cancelled texts were drafted here: the owner should read them.
+- **Flaws in the approved wording:** `order_shipped` has no name variable (reads "Hello !") and its "Track Order" button opens plain `/track`, which needs a tracking code the message does not give; `order_cancelled` says "If you have already paid" although only paid orders are messaged. Editing a template needs re-approval, and adding the name needs one line in `templates.ts`. A blank name reads "Hello Customer !".
+- **Once deployed:** the pre-ticked WhatsApp box appears at checkout at once, although nothing is sent until the Vercel variables are set and the switches are on.
+- **Next:** §4 items 13 and 14.
 
 ### Added 2026-12-03
 
@@ -28,15 +48,15 @@
 
 ### Open
 
-- **Data to restore:** `super-sponge-2-pack` was set to Rs 1 in the admin on 2026-12-02 (likely a payment test; stock 98): restore Rs 149. Sales figures in Analytics are wrong until then. That product's gallery also has a duplicate test upload next to the original import picture.
+- **Tidy up:** `super-sponge-2-pack` (priced Rs 1 on 2026-12-02, back at Rs 149) still has in its gallery a duplicate test upload next to the original import picture.
 - **Legal pages:** publish real Privacy, Terms, Shipping and Refund pages; the Privacy page should mention analytics and cookies.
-- **Verify suites** not run since the database move and the later changes: `db:verify`, `api:verify`, `admin:verify` (`api:verify` needs the demo products published and `PAYMENT_PROVIDER=sandbox`; ask first). The api-verify script gained email-free and minimal-address checks that have never been run.
+- **Verify suites** not run since the database move and the later changes: `db:verify`, `api:verify`, `admin:verify` (`api:verify` needs the demo products and `PAYMENT_PROVIDER=sandbox`; they are gone from this database, see §7). The api-verify script gained email-free and minimal-address checks that have never been run.
 - **Next.js 16.4.2 security advisory:** upgrading needs the owner's consent (§4 item 8).
 - **Passwords:** rotate the admin and database passwords if not done yet (§4 items 1 and 2).
-- **Later work:** WhatsApp integration (the owner's next project: phone-number account plus order and tracking messages); hide the `@guest.invalid` identity in the admin's email column; the claim-by-verified-email path no longer matches new guest orders (the token claim still works); refunds, emails, password-reset UI.
+- **Later work:** the DTDC connection (§4 item 14); hide the `@guest.invalid` identity in the admin's email column; the claim-by-verified-email path no longer matches new guest orders (the token claim still works); refunds, emails, password-reset UI.
 - Local audit and plan reports (`prompts/arch_*`, `prompts/cloudflarev1*`, `prompts/checkout_*`, `prompts/load_test_report.md`, `prompts/ux_perf_plan.md`) are deliberately untracked.
 
-**Next thing to do:** restore the Super Sponge price and publish the legal pages, publish the Google tags and submit the sitemap, re-run the verify suites (§2 notes), then clear "Before launch" in §11 and start the WhatsApp work.
+**Next thing to do:** finish the WhatsApp setup above, publish the legal pages, publish the Google tags and submit the sitemap, re-run the verify suites (§2 notes), then clear "Before launch" in §11.
 
 Read order for a newcomer: [README.md](README.md) → [Architecture.md](Architecture.md) → [Admin-CMS.md](Admin-CMS.md) → this file. Agent rules: [CLAUDE.md](CLAUDE.md). The original spec is [prompts/supabase_integration.md](prompts/supabase_integration.md); the admin brief is [prompts/cms.md](prompts/cms.md) and its plan [prompts/cms-plan.md](prompts/cms-plan.md).
 
@@ -47,7 +67,7 @@ Read order for a newcomer: [README.md](README.md) → [Architecture.md](Architec
 | Storefront UI (home, product, cart, buy-now, help, legal, blog) | Done. Homepage banners/sections/footer, category filter, FAQs, contact details and legal pages are **managed from the admin panel**; blog posts are code |
 | **Analytics** | Tag Manager and shop events are **live in the code**; publishing the tags inside Tag Manager and confirming data in GA4 are still to do |
 | **Search engines** | Sitemap, robots.txt, canonical links, structured data and ten blog posts are **live**; Search Console setup is the owner's step |
-| Supabase schema, RLS, SQL functions, pg_cron | **Done and applied** (migrations 0001–0010) |
+| Supabase schema, RLS, SQL functions, pg_cron | **Done and applied** (migrations 0001–0011) |
 | Guest + registered checkout (3-step design kept) | Done. Now also: coupon box in the review step, delivery rules from the database |
 | Payment lifecycle, inventory reservation, guest tracking/claim, auth | Done, tested with the sandbox gateway |
 | **Admin CMS** (`/admin`) | **Built**: login + roles, dashboard, products, categories, orders, customers, inventory, promotions, banners/sections/footer, pages, FAQs, reports + CSV, settings, team, activity log. See [Admin-CMS.md](Admin-CMS.md) |
@@ -56,9 +76,10 @@ Read order for a newcomer: [README.md](README.md) → [Architecture.md](Architec
 | **Production hosting** | **Vercel (`bom1`) + Supabase Mumbai**, transaction pooler (port 6543) for the app; custom domain `www.superwalls.in` (apex redirects to www; Cloudflare DNS, DNS-only for the site, proxied for images) |
 | **Admin panel on the live domain** | **Working** (`/admin/login`, one super admin). Session handling hardened against transient Supabase failures |
 | **Phone UI and speed** | **Reworked 2026-12-02** (swipe gallery, related row, cart-bound quantity, shorter hero, cached catalogue); measured on a production build in a phone-sized headless browser |
-| **Real catalog** | **Imported on 2026-12-01 (§11).** Six products in three categories, 12 pictures on R2, 100 units each; the six demo products are unpublished |
+| **Real catalog** | **Imported on 2026-12-01 (§11).** Six products in three categories, 12 pictures on R2, 100 units each; the six demo products have since been deleted |
 | **Refunds** | **Not built.** Cancelling a paid order restocks it and flags the payment `refund_required`; nothing is refunded or claimed as refunded |
-| Transactional emails / WhatsApp sending, password reset UI | **Not built** (notification switches only store preferences) |
+| **WhatsApp order messages** | Built and pushed; **deployment not confirmed, not sending** (see Current status) |
+| Transactional emails, password reset UI | **Not built** |
 | Legal text, contact details, delivery settings | Delivery and contact details entered in the admin panel; **legal and policy pages not published** (Privacy and Terms still show demo text) |
 | Browser end-to-end testing of the UI (storefront **and** admin) | **Mostly not done.** Browser runs so far: a Razorpay test payment, success and failure (§10), phone-sized headless screenshots of the home, product and cart pages (§11), and on 2026-12-03 headless checks of the shop events and the blog. Everything else was verified over HTTP; tablet layouts and the admin panel have not been eyeballed |
 
@@ -82,6 +103,8 @@ Notes: the session pooler of the new project allows only 15 connections in total
 
 **Since then:** on 2026-12-01 `typecheck`, `lint` and `build` were clean, `r2:verify` passed 13/13 and the catalog checks in §11 passed. `db:verify`, `api:verify` and `admin:verify` were last run (partly) on 2026-11-30 (§10), **before** the image allow-list in `media.ts` gained Cloudinary; they have not been run since.
 
+For the WhatsApp change `typecheck`, `lint` and `build` are clean (2026-12-05); its migration is applied (2026-12-05), but `db:verify`, `api:verify` and `admin:verify` have not been run.
+
 On 2026-12-03 `typecheck`, `lint` and `build` were clean for the Tag Manager and blog commits; the three database-backed suites were again not run.
 
 ## 3. Environment and accounts
@@ -92,7 +115,8 @@ On 2026-12-03 `typecheck`, `lint` and `build` were clean for the Tag Manager and
 - **Cloudflare R2** (bucket `superwalls`): all five `R2_*` values are set in `.env.local` and in Vercel Production, with `R2_PUBLIC_URL=https://images.superwalls.in`. All server-only (never `NEXT_PUBLIC_`). Secret: `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (mark Sensitive in Vercel). Plain config: `R2_PUBLIC_URL`, `R2_BUCKET`, `R2_ENDPOINT` (it carries the Cloudflare account id; Sensitive is optional). Paste raw values, no quotes.
 - `.env.local` sets `PAYMENT_PROVIDER=razorpay` with a **test** key pair (`rzp_test_…`; no live key is in the file) and a locally generated `RAZORPAY_WEBHOOK_SECRET`, plus `PAYMENT_SANDBOX_WEBHOOK_SECRET` and `CRON_SECRET`. For `api:verify` / `admin:verify` set `PAYMENT_PROVIDER=sandbox` temporarily, then set it back. **Never use `sandbox` in a deployed environment.**
 - **Cloudinary:** no values in `.env.local`; the three names in `.env.example` matter only for the unused fallback.
-- **Repository:** `AllgoZ/Superwalls` on GitHub, **public** (checked 2026-12-01). Keep credentials, personal addresses and account details out of tracked files.
+- **WhatsApp Cloud API:** `.env.local` has the `WHATSAPP_*` values (names in `.env.example`) for the account that holds the sending number; `WHATSAPP_TEST_RECIPIENTS` holds one test number, the only number this machine messages. Add them to Vercel when deploying (without test numbers); whether any are there already has not been checked.
+- **Repository:** `AllgoZ/Superwalls` on GitHub, **private** (seen 2026-12-05; it was public before, and may be again). Keep credentials, personal addresses and account details out of tracked files.
 - **A deployed environment needs** (names only; see `.env.example`): the two `NEXT_PUBLIC_SUPABASE_*` values, `SUPABASE_DB_URL`, `NEXT_PUBLIC_SITE_URL`, `PAYMENT_PROVIDER`, the three `RAZORPAY_*` values, the five `R2_*` values (`R2_PUBLIC_URL` must be present **at build time**, or product pictures won't load), and `CRON_SECRET` if the cron route is used.
 - There is one database: the Supabase project in `.env.local`. Verification and import scripts write to it.
 - Ports 3000 and 3100 on this machine are used by other projects; run this app with `npm run dev -- --port 3457` and pass `BASE_URL=http://localhost:3457` to the verify scripts.
@@ -110,10 +134,12 @@ Numbers are kept stable because other sections refer to them. Most urgent: **1**
 6. Review the pushed work and open a PR/branch flow if you want review before further changes (it was committed straight to `main` on request).
 7. **Before launch** (§11): fix the misspelled roll labels in the ₹399 and ₹499 posters, confirm the stock figures, and enter real delivery settings.
 8. **Approve the Next.js security upgrade.** The project is on 16.4.2; `npm audit` (2026-12-03) lists `next` 16.0.0 to 16.4.4 as affected, so go to 16.4.5 or later. It also reports advisories in other packages. The upgrade has not been run: `next upgrade --agent=security` can work in the current folder or in a separate Git worktree (a worktree would not contain the untracked `product images/` folder).
-9. **Decide whether the GitHub repository should stay public** (GitHub → Settings → General → Change repository visibility). Making it private does not recall anything already copied.
+9. **Repository visibility:** now private (2026-12-05), which restricts deployments on the Vercel Hobby plan (see Current status). If pushes stay blocked, the choices are making it public again or upgrading to Vercel Pro. Going private did not recall anything already copied.
 10. **Connect Analytics and Search Console** ([prompts/google_setup_guide.md](prompts/google_setup_guide.md)): publish the Google tag and the shop-events tag in Tag Manager, verify the domain in Search Console and submit the sitemap.
 11. **Read the ten blog posts** and confirm the product claims ([prompts/blog_plan.md](prompts/blog_plan.md)). They are already live.
 12. **Decide the hosting plan** before launch (summary of the local report `prompts/load_test_report.md`).
+13. **Finish WhatsApp messaging**, in this order (templates approved, migration `0011` applied and code pushed on 2026-12-05): get a successful deployment with the `WHATSAPP_*` variables in Vercel (and a scheduler for `/api/cron/whatsapp`); set the webhook in Meta and subscribe the app to the account; add a payment method in WhatsApp Manager if none is set; give a test number and run the tests; turn on the switches in Settings → Notifications; say in the Privacy page that the mobile number is shared with Meta. Steps: [prompts/metawhatsapp-plan.md](prompts/metawhatsapp-plan.md).
+14. **Send the DTDC API details** (list in the same plan). Until then the shipped message is skipped.
 
 ## 5. Decisions that are settled (do not relitigate without the owner)
 
@@ -143,13 +169,14 @@ Numbers are kept stable because other sections refer to them. Most urgent: **1**
 6. **First-run acceptance in a real browser:** sign in as super admin, create a category and product with images, publish, check the storefront; place a sandbox order as guest and as a customer; walk it through fulfilment; cancel one; edit a banner, FAQ and a policy page; create a coupon and use it. Check phone and tablet widths for both storefront and admin (not yet eyeballed).
 7. **Razorpay follow-ups:** move the §10 Razorpay checks into the repo (`api:verify` covers only the sandbox), and consider a reconciliation job for payments whose browser verification and webhook were both lost.
 8. **Refunds:** a flow that consumes `refund_required` orders (surfaced in the dashboard, notification bell and order list), calls `refundPayment`, sets `refunded_paise` and moves the payment to `refunded` / `partially_refunded`. Revenue already subtracts `refunded_paise`.
-9. **Emails / WhatsApp:** order confirmation with the private tracking link, shipping updates, password reset UI, custom SMTP. The notification switches and the audit log are ready for it.
+9. **Messages:** finish WhatsApp and connect DTDC (§4 items 13 and 14), adding the private tracking link if wanted (it needs a new approved template). Emails, password reset UI and custom SMTP are not started.
 10. **Ops:** deploy env vars (§3), `NEXT_PUBLIC_SITE_URL` (also used by the admin same-origin check), verify `clientIp()` behind the host's proxy, schedule `/api/cron/expire-reservations` if needed, monitor `refund_required` and stuck `pending_payment` orders, and load test checkout against a separate staging Supabase project (never the live site).
 11. Possible admin polish: drag-and-drop ordering, product image deletion from Storage, per-product SEO preview, saved report views.
 
 ## 7. Gotchas
 
 - Next.js 16.4 differs from older versions; read `node_modules/next/dist/docs/` first. Request-time reads must be behind `<Suspense>` (Cache Components). Admin pages export `instant = false` (staff-only, per-user, blocks on the server by design) and must not read `Date.now()` before dynamic data (`performance.now()` is used for the token memo).
+- WhatsApp templates belong to one WhatsApp Business Account, and a number sends only its own account's templates. The system user behind the token must have that account assigned to it. Node's `fetch` to `graph.facebook.com` can time out on this machine (`whatsapp:check` sets the workaround itself).
 - `proxy.ts` (Next 16's middleware) only refreshes admin sessions and redirects; it is not the security boundary.
 - Server code that returns data to React must not call helpers from `"use client"` modules (a bug found and fixed: shared form defaults live in `src/lib/admin/product-values.ts`).
 - Postgres `timestamptz` is parsed to ISO strings in `db.ts` (not `Date` objects) so values behave the same in JSON, props and comparisons.
@@ -158,7 +185,7 @@ Numbers are kept stable because other sections refer to them. Most urgent: **1**
 - Windows shell quoting corrupts large inline scripts; write files with the editor tools.
 - `next dev` allows one server per folder; a second one exits with "Another next dev server is already running".
 - On Next 16.4.2, when a coding agent runs `build` or `dev`, the first attempt can stop with `SecurityFatalError` (Next's built-in upgrade notice); running it again works. It stops once Next is upgraded (§4 item 8).
-- `api:verify` buys the demo products (e.g. `demo-glass-cleaner`), which are hidden since the 2026-12-01 import: re-publish them for the run and hide them again afterwards.
+- `api:verify` buys the demo products (e.g. `demo-glass-cleaner`). They are deleted from this database and migration `0004` no longer seeds them where real products exist, so run the suite against a separate database (a fresh one seeds them).
 - `admin:verify`'s catalog module uploads test images; with R2 configured they go to the real bucket.
 - `admin:verify` leaves its verification coupons **active**, including a `ZZBIG…` one worth ₹50,000 with no minimum and unlimited uses. Delete the `ZZ…` coupons after every run.
 - `scripts/admin-verify.catalog.mjs:113` still contains a debug `writeFileSync` to a folder that no longer exists, so the catalog module stops there. Remove that statement (keep the page fetch and the `check` after it).
@@ -176,7 +203,7 @@ Commits of 2026-12-01: `98ab7b6` Razorpay, `42b9fbb` R2 storage and catalog impo
 
 Commits of 2026-12-02: `fc5667f` checkout and order status, `6c8db53` phone UI and speed, `a6d5eee` admin sessions, `9849f7f` R2 upload fix (plus the docs commits `70e52d4`, `7ebda2e`). Commits of 2026-12-03: `3b580c0` Tag Manager and shop events, `5a5fb88` blog, sitemap, robots.txt and structured data.
 
-- **Database:** `supabase/migrations/0001–0010`, `supabase/certs/`, `scripts/*`.
+- **Database:** `supabase/migrations/0001–0011`, `supabase/certs/`, `scripts/*`.
 - **Server (storefront):** `src/lib/server/**` (except `admin/`), `src/app/api/**` (except `admin/`).
 - **Admin server:** `src/lib/server/admin/**` (session, op dispatcher, `ops/*`, `queries/*`, exports, revenue, media), `src/app/api/admin/**`, `src/proxy.ts`, `src/lib/admin/**` (shared permissions, schemas, helpers).
 - **Admin UI:** `src/app/admin/**`, `src/components/admin/**`.
@@ -189,6 +216,7 @@ Commits of 2026-12-02: `fc5667f` checkout and order status, `6c8db53` phone UI a
 - **Catalog on R2 (2026-12-01):** `scripts/catalog-r2.mjs` (new), `scripts/catalog-import.mjs` (provider switch), `prompts/r2-catalog-plan.md` (new), docs. No change under `src/`.
 - **Analytics (2026-12-03):** `src/components/common/google-tag-manager.tsx`, `src/lib/analytics.ts`, `src/lib/hooks/use-track-event.ts`, `src/components/shop/track-view-item.tsx`, `gtmId` in `src/lib/config/site.ts`, calls in the product, cart, checkout and return components.
 - **Blog and search (2026-12-03):** `src/lib/blog/**`, `src/app/(main)/blog/**`, `src/app/sitemap.ts`, `src/app/robots.ts`, `src/components/common/json-ld.tsx`, canonical links on public pages, `prompts/blog_plan.md`, `prompts/google_setup_guide.md`.
+- **WhatsApp (2026-12-03, committed 2026-12-05):** `supabase/migrations/0011_whatsapp.sql`, `src/lib/server/whatsapp/**`, `src/lib/whatsapp/types.ts`, `src/app/api/webhooks/whatsapp`, `src/app/api/cron/whatsapp`, `src/components/admin/whatsapp-*.tsx`, `src/lib/server/admin/{ops,queries}/whatsapp.ts`, `scripts/whatsapp-check.mjs`, `prompts/metawhatsapp*.md`; small edits in checkout, payments, admin order and settings code.
 
 ## 9. Cloudflare R2 media storage (added 2026-11-16)
 

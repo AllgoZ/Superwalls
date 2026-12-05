@@ -146,6 +146,10 @@ export async function startCheckout(request: CheckoutRequest, user: AuthUser | n
   );
   const order = created.r;
 
+  // Consent is recorded apart from order creation, so a problem here can never stop a checkout.
+  await query("update orders set whatsapp_opt_in = $2 where id = $1 and order_status = 'pending_payment'", [order.orderId, request.whatsappOptIn === true])
+    .catch(() => console.warn("[whatsapp] consent not saved (is migration 0011 applied?)"));
+
   const payment = await beginPayment(order.orderId, gateway, origin);
 
   const [row] = await query<{ total_paise: string }>("select total_paise from orders where id = $1", [order.orderId]);

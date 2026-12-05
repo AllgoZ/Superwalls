@@ -28,6 +28,8 @@ interface ReviewStepProps {
   canSaveAddress: boolean;
   saveAddress: boolean;
   onSaveAddressChange: (value: boolean) => void;
+  whatsappOptIn: boolean;
+  onWhatsappOptInChange: (value: boolean) => void;
   onEditAddress: () => void;
   onPay: () => void;
   phase: PayPhase;
@@ -46,6 +48,8 @@ export function ReviewStep({
   canSaveAddress,
   saveAddress,
   onSaveAddressChange,
+  whatsappOptIn,
+  onWhatsappOptInChange,
   onEditAddress,
   onPay,
   phase,
@@ -147,6 +151,17 @@ export function ReviewStep({
           </Button>
         </div>
         <AddressBlock address={address} />
+        <div className="mt-3 flex items-center gap-2.5">
+          <Checkbox
+            id="whatsapp-updates"
+            checked={whatsappOptIn}
+            disabled={busy}
+            onCheckedChange={(checked) => onWhatsappOptInChange(checked === true)}
+          />
+          <Label htmlFor="whatsapp-updates" className="text-sm leading-snug text-ink">
+            Send me order updates from SuperWalls on WhatsApp
+          </Label>
+        </div>
         {canSaveAddress ? (
           <div className="mt-3 flex items-center gap-2.5">
             <Checkbox

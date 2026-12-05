@@ -14,6 +14,7 @@
     "admin:bootstrap": "node scripts/admin-bootstrap.mjs",
     "admin:verify": "node scripts/admin-verify.mjs",
     "r2:verify": "node scripts/r2-verify.mjs",
+    "whatsapp:check": "node scripts/whatsapp-check.mjs",
     "catalog:import": "node scripts/catalog-import.mjs"
   },
   "dependencies": {

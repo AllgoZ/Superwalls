@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { query, queryOne } from "../../db";
 import { ApiError } from "../../errors";
+import { scheduleWhatsApp } from "../../whatsapp/dispatch";
 import { defineOp } from "../op";
 
 const orderId = z.uuid();
@@ -21,6 +22,7 @@ export const orderOps = [
         "select public.admin_set_order_status($1::uuid, $2::uuid, $3::text, $4::text) as r",
         [admin.userId, input.orderId, input.status, input.note ?? null],
       );
+      scheduleWhatsApp(input.orderId);
       return row!.r;
     },
     audit: (_input, result) => ({
@@ -41,6 +43,7 @@ export const orderOps = [
         "select public.admin_cancel_order($1::uuid, $2::uuid, $3::text) as r",
         [admin.userId, input.orderId, input.reason],
       );
+      scheduleWhatsApp(input.orderId);
       return row!.r;
     },
     audit: (input, result) => ({

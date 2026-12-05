@@ -376,6 +376,11 @@ try {
     check("sandbox session lookup 404s for unknown sessions", (await api("/api/payments/sandbox/session?o=x", { method: "GET" })).status === 404);
     const res = await fetch(BASE + "/api/checkout", { method: "GET" });
     check("checkout endpoint is POST-only", res.status === 405);
+    // Refusals only: calling the WhatsApp cron with the secret could send real messages.
+    check("WhatsApp cron is closed without the secret", (await api("/api/cron/whatsapp", { method: "GET" })).status === 401);
+    check("WhatsApp webhook refuses a wrong verify token", (await fetch(BASE + "/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1")).status === 403);
+    const unsigned = await fetch(BASE + "/api/webhooks/whatsapp", { method: "POST", body: "{}" });
+    check("WhatsApp webhook refuses an unsigned call", unsigned.status === 401 || unsigned.status === 404);
   }
 } catch (error) {
   failures.push("unexpected error");

@@ -1,5 +1,6 @@
 import "server-only";
 import { query } from "../db";
+import { scheduleWhatsApp } from "../whatsapp/dispatch";
 import { isRazorpayConfigured, razorpayGateway } from "./razorpay";
 import { isSandboxEnabled, sandboxGateway } from "./sandbox";
 import type { PaymentGateway, VerifiedPaymentEvent } from "./types";
@@ -59,5 +60,8 @@ export async function applyPaymentEvent(provider: string, event: VerifiedPayment
       JSON.stringify(event.raw),
     ],
   );
-  return rows[0]?.r ?? { result: "no_result" };
+  const result: FinalizeResult = rows[0]?.r ?? { result: "no_result" };
+  // Sends whatever the order's new status queued (nothing for unpaid or opted-out orders), after the response.
+  scheduleWhatsApp(result.orderId);
+  return result;
 }

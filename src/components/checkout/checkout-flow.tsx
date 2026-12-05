@@ -95,6 +95,7 @@ function CheckoutSteps({ mode, step, setStep }: { mode: "cart" | "buy"; step: Fl
 
   const [delivery, setDelivery] = useState<CheckoutAddressValues | null>(null);
   const [shouldSaveAddress, setShouldSaveAddress] = useState(true);
+  const [whatsappOptIn, setWhatsappOptIn] = useState(true);
   const [phase, setPhase] = useState<PayPhase>("idle");
   const [error, setError] = useState<PayError | null>(null);
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
@@ -153,7 +154,7 @@ function CheckoutSteps({ mode, step, setStep }: { mode: "cart" | "buy"; step: Fl
       const idempotencyKey = stored && stored.fingerprint === fingerprint ? stored.idempotencyKey : generateId("co");
       writePendingCheckout({ mode, fingerprint, idempotencyKey, startedAt: new Date().toISOString() });
 
-      const response = await startCheckout({ idempotencyKey, address, items, couponCode: coupon?.code });
+      const response = await startCheckout({ idempotencyKey, address, items, couponCode: coupon?.code, whatsappOptIn });
       writePendingCheckout({
         mode,
         fingerprint,
@@ -189,7 +190,7 @@ function CheckoutSteps({ mode, step, setStep }: { mode: "cart" | "buy"; step: Fl
       }
       payLock.current = false;
     }
-  }, [addresses.data, cart, coupon, delivery, mode, shouldSaveAddress, signedIn]);
+  }, [addresses.data, cart, coupon, delivery, mode, shouldSaveAddress, signedIn, whatsappOptIn]);
 
   const applyCoupon = useCallback(
     async (code: string) => {
@@ -298,6 +299,8 @@ function CheckoutSteps({ mode, step, setStep }: { mode: "cart" | "buy"; step: Fl
           canSaveAddress={signedIn && canSaveAddress(delivery)}
           saveAddress={shouldSaveAddress}
           onSaveAddressChange={setShouldSaveAddress}
+          whatsappOptIn={whatsappOptIn}
+          onWhatsappOptInChange={setWhatsappOptIn}
           onEditAddress={() => goTo("delivery")}
           onPay={pay}
           phase={phase}

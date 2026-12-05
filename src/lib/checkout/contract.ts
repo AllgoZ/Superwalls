@@ -16,6 +16,8 @@ export const checkoutRequestSchema = z.object({
   address: checkoutAddressSchema,
   /** Optional coupon code. The server re-validates it and computes the discount; the browser never sends an amount. */
   couponCode: z.string().trim().max(24).optional(),
+  /** The customer's consent to WhatsApp order updates. Absent means no. */
+  whatsappOptIn: z.boolean().optional(),
   items: z
     .array(
       z.object({

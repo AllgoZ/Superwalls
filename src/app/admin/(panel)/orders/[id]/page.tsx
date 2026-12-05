@@ -7,6 +7,7 @@ import { OrderActions, OrderNoteForm } from "@/components/admin/order-actions";
 import { OrderTimeline } from "@/components/admin/order-timeline";
 import { PageHeader } from "@/components/admin/page-header";
 import { SectionCard } from "@/components/admin/table-card";
+import { WhatsAppMessages } from "@/components/admin/whatsapp-messages";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/common/status-badge";
 import { formatDateTime } from "@/lib/formatters/date";
 import { formatINR } from "@/lib/formatters/money";
@@ -180,6 +181,8 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/orde
               </p>
             ) : null}
           </SectionCard>
+
+          <WhatsAppMessages admin={admin} orderId={order.id} />
 
           <SectionCard title="Order history">
             <OrderTimeline entries={order.timeline} />

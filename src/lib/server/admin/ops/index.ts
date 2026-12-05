@@ -8,8 +8,9 @@ import { orderOps } from "./orders";
 import { promotionOps } from "./promotions";
 import { settingsOps } from "./settings";
 import { teamOps } from "./team";
+import { whatsappOps } from "./whatsapp";
 
-const all: RegisteredOp[] = [...teamOps, ...catalogOps, ...orderOps, ...customerOps, ...inventoryOps, ...promotionOps, ...contentOps, ...settingsOps];
+const all: RegisteredOp[] = [...teamOps, ...catalogOps, ...orderOps, ...customerOps, ...inventoryOps, ...promotionOps, ...contentOps, ...settingsOps, ...whatsappOps];
 
 /** Every admin mutation, by name. Adding a feature means adding an entry here; the dispatcher does the rest. */
 export const OPS = new Map<string, RegisteredOp>(all.map((op) => [op.name, op]));

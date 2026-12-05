@@ -173,8 +173,8 @@ export function ContactSettingsForm({ initial }: { initial: ContactSettings }) {
 }
 
 const NOTIFICATION_ROWS: { key: keyof NotificationSettings; label: string; hint: string }[] = [
-  { key: "orderConfirmation", label: "Order confirmation", hint: "When a payment is verified." },
-  { key: "orderProcessing", label: "Order processing", hint: "When an order moves to processing." },
+  { key: "orderConfirmation", label: "Order confirmation", hint: "When a payment is verified, and when a paid order is cancelled." },
+  { key: "orderProcessing", label: "Order processing", hint: "When an order moves to processing. No WhatsApp message yet." },
   { key: "shippingUpdates", label: "Shipping updates", hint: "When an order ships or is out for delivery." },
   { key: "deliveryUpdates", label: "Delivery updates", hint: "When an order is delivered." },
   { key: "lowStockAlerts", label: "Low-stock alerts", hint: "When a product reaches its alert level." },
@@ -195,10 +195,10 @@ export function NotificationSettingsForm({ initial }: { initial: NotificationSet
 
   return (
     <form onSubmit={submit} noValidate>
-      <SectionCard title="Notification preferences" description="Records which messages you want once messaging is connected.">
+      <SectionCard title="Notification preferences" description="Which order messages are sent.">
         <p className="mb-4 flex items-start gap-2 rounded-lg bg-brand-yellow-soft px-3 py-2 text-sm text-[#7a5b00]">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-          Nothing is sent yet. Email and WhatsApp messaging are not connected, so these switches only save your preference for later.
+          WhatsApp messages go only to customers who ticked the box at checkout, once approved templates and credentials are set on the server. Email isn&apos;t connected.
         </p>
         <ul className="divide-y">
           {NOTIFICATION_ROWS.map((row) => (

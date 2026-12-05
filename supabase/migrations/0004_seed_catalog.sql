@@ -1,5 +1,13 @@
 -- DEMO catalog. Names, prices and stock are placeholders, not real SuperWalls products.
+-- Seeds only a database without real products: migrations re-run in full, and without this guard deleted demo
+-- products would come back published in the live shop.
 -- Re-running only refreshes sort_order; it never resets live stock or edited prices.
+do $$
+begin
+if exists (select 1 from public.products where not is_demo) then
+  return;
+end if;
+
 insert into public.products
   (id, name, tagline, description, price_paise, compare_at_price_paise, unit, images, stock, is_demo, sort_order)
 values
@@ -22,3 +30,4 @@ values
    'Placeholder product for the demo storefront. Real product details, ingredients and usage instructions will appear here once the catalog is provided.',
    9900, null, 'Pack of 3', '[{"src":"/products/microfibre-cloths.svg","alt":"Demo pack of three microfibre cloths"}]', 80, true, 6)
 on conflict (id) do update set sort_order = excluded.sort_order;
+end $$;

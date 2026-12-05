@@ -1,8 +1,17 @@
 # SuperWalls – Handover
 
-**Last updated:** 2026-12-05 · **Branch:** `main` · **Commits:** all code, including WhatsApp messaging (`a3bb5e4`, `0171443`, 2026-12-05), is pushed to `origin/main`. **The WhatsApp commits are not confirmed live** (see Current status). The `product images/` folder (about 21 MB) is **not** in git, so keep a copy: it is needed to re-run the import. No secrets are in tracked files.
+**Last updated:** 2026-12-05 · **Branch:** `main` · **Commits:** all code, including WhatsApp messaging and the DTDC integration (2026-12-05), is pushed to `origin/main`. The WhatsApp deployment is live (its routes answer); it is still not sending to customers. The `product images/` folder (about 21 MB) is **not** in git, so keep a copy: it is needed to re-run the import. No secrets are in tracked files.
 
 ## Current status (2026-12-05)
+
+### DTDC courier (built, migrated and pushed 2026-12-05: **never tried with a real parcel**)
+
+- **Built:** booking after payment and from the admin order page, tracking check (button and `/api/cron/dtdc`, daily in `vercel.json`), Settings → DTDC, `shipments` table, WhatsApp "shipped" now takes the consignment number. Details: README "DTDC courier", Architecture §7b, [prompts/dtdc-plan.md](prompts/dtdc-plan.md).
+- **Checked:** typecheck, lint, build; an isolated run (in-memory Postgres, stand-in DTDC and Meta, 49 checks) of booking, tracking, order movement and messages. `db:verify`, `api:verify`, `admin:verify` not run; the new admin screens have not been viewed in a browser.
+- **Unknown until a real order:** which fields DTDC requires, whether a booking can be edited in its portal, what the tracking reply looks like, whether it carries a delivery date.
+- **Owner decision:** DTDC is back-office only (server and admin panel). No DTDC buttons, fields or tracking numbers on customer pages.
+- **Database:** only `0012` was run on the live database; order, product, stock and settings values were the same before and after, and browser roles have no access to `shipments`.
+- **To go live:** set `DTDC_API` and `DTDC_LOGIN_ID` in Vercel; deploy; Settings → DTDC (delivery estimate, switches) and Settings → Notifications; a 15-minute scheduler for `/api/cron/dtdc`; mention DTDC in the Privacy page.
 
 ### Changed 2026-12-05
 
@@ -10,7 +19,7 @@
 - **Demo products:** gone from the database (the activity log shows "Deleted 6 product(s)" on 2 and 3 December). Migration `0004` now seeds them only into a database without real products; before this, every `db:migrate` brought them back **published**. The fresh-database path of the new guard has not been run. Consequence: `api:verify` cannot run against this database (§7).
 - **WhatsApp templates:** `npm run whatsapp:check` shows all five **approved**; names, languages and variables match `templates.ts`.
 - **Recipient number:** confirmed in the code that messages go to the mobile number entered at checkout with the address; no change was needed.
-- **Repository and deployment:** the owner made the repository **private** and reported that Vercel (free Hobby plan) blocked the deployment of the 2026-12-05 push. On Hobby, a private repository deploys only commits authored by the Hobby team's owner ([Vercel docs](https://vercel.com/docs/deployments/troubleshoot-project-collaboration)). The owner changed a setting and asked for another push. To confirm a deployment: `/api/webhooks/whatsapp` answers 403 once the WhatsApp code is live, 404 before. It still answered 404 after the second push of the day (`2a1f244`); this note went out with a third.
+- **Repository and deployment:** the owner made the repository **private** and reported that Vercel (free Hobby plan) blocked the deployment of the 2026-12-05 push. On Hobby, a private repository deploys only commits authored by the Hobby team's owner ([Vercel docs](https://vercel.com/docs/deployments/troubleshoot-project-collaboration)). The owner changed a setting and asked for another push. To confirm a deployment: `/api/webhooks/whatsapp` answers 403 once the WhatsApp code is live, 404 before. A later check the same day found it live (webhook 403, cron route 401).
 - **Checks before the push:** `typecheck`, `lint`, `build` clean; no `.env.local` value found in the committed additions.
 - **First real send:** one `order_confirmed` with made-up test values went to the test number and Meta accepted it. It was sent by a throwaway script using `client.ts` and `templates.ts`, so the trigger, dispatcher and webhook are still untested; arrival on the phone is not confirmed here. A second one to a different test number was also accepted the same day.
 
@@ -18,7 +27,7 @@
 
 **Seen on the live site on 2026-12-03:** the six real products; free delivery above ₹299 on the home page; `/sitemap.xml` (19 addresses, all answering 200) and `/robots.txt`. Still wrong or missing: Privacy and Terms show the built-in placeholder text, which calls the shop a demo that takes no payment; About, Contact, Shipping and Refund are not published (404); `super-sponge-2-pack` was back at ₹149 later that day.
 
-### WhatsApp order messages (built 2026-12-03, pushed 2026-12-05: **deployment not confirmed, not sending to customers**)
+### WhatsApp order messages (built 2026-12-03, pushed and deployed 2026-12-05: **not sending to customers**)
 
 - **Built:** opt-in box at checkout (pre-ticked, owner's choice), migration `0011`, queue trigger, Cloud API service, webhook, cron route, admin order card with retry, `npm run whatsapp:check`. Plan and test procedure: [prompts/metawhatsapp-plan.md](prompts/metawhatsapp-plan.md).
 - **Checked:** `typecheck`, `lint`, `build`; 51 checks against an in-memory Postgres with all 11 migrations and a faked Meta (a throwaway harness, not in the repository); the checkbox at 360 and 280 px with every `/api/*` call faked. **Not run:** `db:verify`, `api:verify` (three new refusal checks added), `admin:verify`, any message from a real order.
@@ -53,7 +62,7 @@
 - **Verify suites** not run since the database move and the later changes: `db:verify`, `api:verify`, `admin:verify` (`api:verify` needs the demo products and `PAYMENT_PROVIDER=sandbox`; they are gone from this database, see §7). The api-verify script gained email-free and minimal-address checks that have never been run.
 - **Next.js 16.4.2 security advisory:** upgrading needs the owner's consent (§4 item 8).
 - **Passwords:** rotate the admin and database passwords if not done yet (§4 items 1 and 2).
-- **Later work:** the DTDC connection (§4 item 14); hide the `@guest.invalid` identity in the admin's email column; the claim-by-verified-email path no longer matches new guest orders (the token claim still works); refunds, emails, password-reset UI.
+- **Later work:** finishing DTDC after a real test (§4 item 14); hide the `@guest.invalid` identity in the admin's email column; the claim-by-verified-email path no longer matches new guest orders (the token claim still works); refunds, emails, password-reset UI.
 - Local audit and plan reports (`prompts/arch_*`, `prompts/cloudflarev1*`, `prompts/checkout_*`, `prompts/load_test_report.md`, `prompts/ux_perf_plan.md`) are deliberately untracked.
 
 **Next thing to do:** finish the WhatsApp setup above, publish the legal pages, publish the Google tags and submit the sitemap, re-run the verify suites (§2 notes), then clear "Before launch" in §11.
@@ -78,7 +87,7 @@ Read order for a newcomer: [README.md](README.md) → [Architecture.md](Architec
 | **Phone UI and speed** | **Reworked 2026-12-02** (swipe gallery, related row, cart-bound quantity, shorter hero, cached catalogue); measured on a production build in a phone-sized headless browser |
 | **Real catalog** | **Imported on 2026-12-01 (§11).** Six products in three categories, 12 pictures on R2, 100 units each; the six demo products have since been deleted |
 | **Refunds** | **Not built.** Cancelling a paid order restocks it and flags the payment `refund_required`; nothing is refunded or claimed as refunded |
-| **WhatsApp order messages** | Built and pushed; **deployment not confirmed, not sending** (see Current status) |
+| **WhatsApp order messages** | Built and deployed; **not sending** (see Current status) |
 | Transactional emails, password reset UI | **Not built** |
 | Legal text, contact details, delivery settings | Delivery and contact details entered in the admin panel; **legal and policy pages not published** (Privacy and Terms still show demo text) |
 | Browser end-to-end testing of the UI (storefront **and** admin) | **Mostly not done.** Browser runs so far: a Razorpay test payment, success and failure (§10), phone-sized headless screenshots of the home, product and cart pages (§11), and on 2026-12-03 headless checks of the shop events and the blog. Everything else was verified over HTTP; tablet layouts and the admin panel have not been eyeballed |
@@ -139,7 +148,7 @@ Numbers are kept stable because other sections refer to them. Most urgent: **1**
 11. **Read the ten blog posts** and confirm the product claims ([prompts/blog_plan.md](prompts/blog_plan.md)). They are already live.
 12. **Decide the hosting plan** before launch (summary of the local report `prompts/load_test_report.md`).
 13. **Finish WhatsApp messaging**, in this order (templates approved, migration `0011` applied and code pushed on 2026-12-05): get a successful deployment with the `WHATSAPP_*` variables in Vercel (and a scheduler for `/api/cron/whatsapp`); set the webhook in Meta and subscribe the app to the account; add a payment method in WhatsApp Manager if none is set; give a test number and run the tests; turn on the switches in Settings → Notifications; say in the Privacy page that the mobile number is shared with Meta. Steps: [prompts/metawhatsapp-plan.md](prompts/metawhatsapp-plan.md).
-14. **Send the DTDC API details** (list in the same plan). Until then the shipped message is skipped.
+14. **Finish DTDC** (see "DTDC courier" above): set the variables, switch it on and test with one real order, then send what the order page shows (DTDC's refusal reason or last reply) if anything doesn't move.
 
 ## 5. Decisions that are settled (do not relitigate without the owner)
 
@@ -169,7 +178,7 @@ Numbers are kept stable because other sections refer to them. Most urgent: **1**
 6. **First-run acceptance in a real browser:** sign in as super admin, create a category and product with images, publish, check the storefront; place a sandbox order as guest and as a customer; walk it through fulfilment; cancel one; edit a banner, FAQ and a policy page; create a coupon and use it. Check phone and tablet widths for both storefront and admin (not yet eyeballed).
 7. **Razorpay follow-ups:** move the §10 Razorpay checks into the repo (`api:verify` covers only the sandbox), and consider a reconciliation job for payments whose browser verification and webhook were both lost.
 8. **Refunds:** a flow that consumes `refund_required` orders (surfaced in the dashboard, notification bell and order list), calls `refundPayment`, sets `refunded_paise` and moves the payment to `refunded` / `partially_refunded`. Revenue already subtracts `refunded_paise`.
-9. **Messages:** finish WhatsApp and connect DTDC (§4 items 13 and 14), adding the private tracking link if wanted (it needs a new approved template). Emails, password reset UI and custom SMTP are not started.
+9. **Messages:** finish WhatsApp and DTDC (§4 items 13 and 14), adding the private tracking link if wanted (it needs a new approved template). Emails, password reset UI and custom SMTP are not started.
 10. **Ops:** deploy env vars (§3), `NEXT_PUBLIC_SITE_URL` (also used by the admin same-origin check), verify `clientIp()` behind the host's proxy, schedule `/api/cron/expire-reservations` if needed, monitor `refund_required` and stuck `pending_payment` orders, and load test checkout against a separate staging Supabase project (never the live site).
 11. Possible admin polish: drag-and-drop ordering, product image deletion from Storage, per-product SEO preview, saved report views.
 
@@ -203,7 +212,7 @@ Commits of 2026-12-01: `98ab7b6` Razorpay, `42b9fbb` R2 storage and catalog impo
 
 Commits of 2026-12-02: `fc5667f` checkout and order status, `6c8db53` phone UI and speed, `a6d5eee` admin sessions, `9849f7f` R2 upload fix (plus the docs commits `70e52d4`, `7ebda2e`). Commits of 2026-12-03: `3b580c0` Tag Manager and shop events, `5a5fb88` blog, sitemap, robots.txt and structured data.
 
-- **Database:** `supabase/migrations/0001–0011`, `supabase/certs/`, `scripts/*`.
+- **Database:** `supabase/migrations/0001–0012`, `supabase/certs/`, `scripts/*`.
 - **Server (storefront):** `src/lib/server/**` (except `admin/`), `src/app/api/**` (except `admin/`).
 - **Admin server:** `src/lib/server/admin/**` (session, op dispatcher, `ops/*`, `queries/*`, exports, revenue, media), `src/app/api/admin/**`, `src/proxy.ts`, `src/lib/admin/**` (shared permissions, schemas, helpers).
 - **Admin UI:** `src/app/admin/**`, `src/components/admin/**`.

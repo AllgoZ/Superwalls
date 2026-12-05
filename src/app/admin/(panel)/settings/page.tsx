@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bell, Headphones, ShieldCheck, Store, Truck } from "lucide-react";
+import { Bell, Headphones, PackageCheck, ShieldCheck, Store, Truck } from "lucide-react";
 import { PageHeader } from "@/components/admin/page-header";
 import { requireAdmin } from "@/lib/server/admin/session";
 
@@ -11,6 +11,7 @@ export const metadata = { title: "Settings" };
 const CARDS = [
   { href: "/admin/settings/store", icon: Store, title: "Store", text: "Business name, address, logo, currency and time zone." },
   { href: "/admin/settings/delivery", icon: Truck, title: "Delivery", text: "Delivery charge, free-delivery threshold, minimum order and serviceable areas." },
+  { href: "/admin/settings/dtdc", icon: PackageCheck, title: "DTDC courier", text: "Automatic booking, tracking updates, pickup address and delivery estimate." },
   { href: "/admin/settings/contact", icon: Headphones, title: "Contact & support", text: "Support phone, email, WhatsApp number and hours." },
   { href: "/admin/settings/notifications", icon: Bell, title: "Notifications", text: "Which messages to send once email and WhatsApp are connected." },
   { href: "/admin/settings/team", icon: ShieldCheck, title: "Team", text: "Invite staff, assign roles, suspend or revoke access." },

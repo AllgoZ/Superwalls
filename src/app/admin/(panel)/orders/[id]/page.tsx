@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ImageOff } from "lucide-react";
 import { AdminBadge } from "@/components/admin/admin-badge";
+import { DtdcShipment } from "@/components/admin/dtdc-shipment";
 import { OrderActions, OrderNoteForm } from "@/components/admin/order-actions";
 import { OrderTimeline } from "@/components/admin/order-timeline";
 import { PageHeader } from "@/components/admin/page-header";
@@ -181,6 +182,8 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/orde
               </p>
             ) : null}
           </SectionCard>
+
+          <DtdcShipment admin={admin} orderId={order.id} orderStatus={order.orderStatus} paymentStatus={order.paymentStatus} />
 
           <WhatsAppMessages admin={admin} orderId={order.id} />
 

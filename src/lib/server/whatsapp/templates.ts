@@ -3,7 +3,7 @@ import type { WhatsAppNotificationType } from "@/lib/whatsapp/types";
 
 /**
  * What the shop can put into a template variable. `orderAmount` is the number only ("1,499"): the templates write ₹
- * themselves. `trackingNumber` and `expectedDelivery` stay empty until DTDC is connected.
+ * themselves. `trackingNumber` and `expectedDelivery` come from the order's DTDC shipment.
  */
 export type TemplateValue =
   | "customerName"

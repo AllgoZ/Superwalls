@@ -55,6 +55,8 @@ See [.env.example](.env.example). Server-only values never carry a `NEXT_PUBLIC_
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_API_VERSION` | **server** | Meta WhatsApp Cloud API (see "WhatsApp order messages"). The token is a secret. |
 | `WHATSAPP_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | **server** | Meta webhook signature and verification. |
 | `WHATSAPP_TEST_RECIPIENTS` | server | Test numbers. Outside Vercel production only these are messaged; leave empty in production. |
+| `DTDC_API`, `DTDC_LOGIN_ID` | **server** | DTDC API key and customer code (see "DTDC courier"). |
+| `DTDC_ALLOW_NON_PRODUCTION` | server | `true` allows real DTDC calls outside Vercel production. Leave empty. |
 
 No service-role key is used anywhere. Privileged work runs on the server's own Postgres connection (below), so there is nothing privileged to leak to the frontend.
 
@@ -72,7 +74,7 @@ Images uploaded in the admin panel (product images, category images, banners, th
 
 Customers who leave the box "Send me order updates from SuperWalls on WhatsApp" ticked (ticked by default, on the review step) can receive: order confirmed, shipped, out for delivery, delivered and cancelled, for **paid** orders only. Messages go to the **mobile number entered at checkout** with the delivery address, for guests and signed-in customers alike (not a profile number); only Indian mobile numbers are sent to.
 
-**Status (2026-12-05): not sending yet.** The code is committed and pushed, but its deployment is not confirmed. Migration `0011` is applied, and the five templates mapped in [templates.ts](src/lib/server/whatsapp/templates.ts) are approved by Meta. Still needed: the variables above in the hosting environment, the Meta webhook, and the switches in **Settings → Notifications** turned on (all start off). There is no DTDC connection yet, so there is no tracking number or expected delivery date and the **shipped message is skipped**; the other messages follow payment and the admin status buttons.
+**Status (2026-12-05): not sending yet.** The code is deployed. Migration `0011` is applied, and the five templates mapped in [templates.ts](src/lib/server/whatsapp/templates.ts) are approved by Meta. Still needed: the variables above in the hosting environment, the Meta webhook, and the switches in **Settings → Notifications** turned on (all start off). The **shipped** message needs a consignment number and an expected delivery from the DTDC shipment (see "DTDC courier"); without them it is skipped, never guessed.
 
 - `npm run whatsapp:check` (read-only, sends nothing) shows the number, webhook subscription and templates of the configured account. A number can only send the templates of **its own** WhatsApp Business Account.
 - The admin order page lists each message (status, time, failure reason, Meta id) with **Retry** for failed or unsent ones.
@@ -113,6 +115,16 @@ Pictures go to Cloudflare R2 when the `R2_*` key pair is set (the same switch as
 Without R2 credentials the script uses Cloudinary instead (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`; the app itself uses only the cloud name).
 
 Re-running refreshes pictures, text and prices (overwriting admin-panel edits to them) and never overwrites stock.
+
+## DTDC courier
+
+**Status (2026-12-05): built and migration `0012` applied, not yet tried with a real parcel.** It is back-office only: customer pages have no DTDC button, field or tracking number. DTDC's API is not publicly documented; the request shape comes from community integrations and the tracking reply format is unknown until the first real consignment. Plan and test steps: [prompts/dtdc-plan.md](prompts/dtdc-plan.md).
+
+- **Booking:** after a verified payment (when switched on), or with **Book with DTDC** on the admin order page. The delivery address, order number and order value are sent; pickup address, weight and size only if entered in **Settings → DTDC**. If DTDC refuses, its reason is shown; a consignment number can also be typed by hand. A failed automatic booking is never retried automatically.
+- **Tracking:** **Check DTDC status** on the order, or `GET /api/cron/dtdc` (bearer `CRON_SECRET`) for all open shipments. Recognised statuses move a paid order to shipped, out for delivery or delivered, which queues the WhatsApp messages. Unrecognised ones and returns change nothing; DTDC's last reply is shown on the order.
+- **Schedule:** [vercel.json](vercel.json) runs the check once a day (the Hobby plan's limit). For updates within minutes, have a scheduler call the route every 15 minutes.
+- **Safety:** both switches start off; only the live site calls DTDC; sandbox payments are never booked. Cancelling an order does not cancel the consignment: use **Cancel booking**.
+- The Privacy page should say that name, mobile number and address are shared with DTDC.
 
 ## Routes
 
@@ -219,9 +231,10 @@ cart ─▶ POST /api/checkout ─▶ order(pending_payment) + stock reserved �
 | WhatsApp messages | database trigger → `whatsapp_messages` → sent after the response; receipts at `/api/webhooks/whatsapp`, retries at `GET /api/cron/whatsapp` (see "WhatsApp order messages") |
 | Guest tracking | `POST /api/orders/track` → `get_guest_order` |
 | Guest → account | `POST /api/orders/claim` → `claim_guest_orders` |
+| DTDC | booking after a verified payment or from the admin order page; tracking from the order page and `GET /api/cron/dtdc` (see "DTDC courier") |
 | Expiry | `expire_reservations` (pg_cron, lazy, `GET /api/cron/expire-reservations`) |
 
-Schema and functions live in [supabase/migrations](supabase/migrations) (`0001` tables, `0002` RLS, `0003` functions, `0004` demo catalog seed (skipped once the database has real products), `0005` cron, `0006` admin access + audit log, `0007` catalog / stock ledger / image bucket, `0008` order admin + promotions, `0009` store settings, `0010` storefront content, `0011` WhatsApp). `npm run db:migrate` applies them all; they are idempotent.
+Schema and functions live in [supabase/migrations](supabase/migrations) (`0001` tables, `0002` RLS, `0003` functions, `0004` demo catalog seed (skipped once the database has real products), `0005` cron, `0006` admin access + audit log, `0007` catalog / stock ledger / image bucket, `0008` order admin + promotions, `0009` store settings, `0010` storefront content, `0011` WhatsApp, `0012` DTDC shipments). `npm run db:migrate` applies them all; they are idempotent.
 
 Coupons: `POST /api/coupons/validate` previews a code for a cart; `create_checkout_order` re-validates it under a lock and stores the discount. Delivery rules (fee, free-delivery threshold, minimum order, serviceable PIN codes/cities) come from the database (`store_settings.delivery`, edited in the admin panel), not from code.
 
@@ -267,7 +280,7 @@ Covers the 17 acceptance scenarios. **Not covered by these scripts:** browser UI
 
 (Status, owners of each action and a prioritised plan are in [handover.md](handover.md).)
 
-**Refunds** (the interface and `refund_required` flags exist; the admin panel flags cancelled paid orders but cannot refund them); transactional emails; the DTDC courier connection (WhatsApp messages are built but not live, see "WhatsApp order messages"); password reset UI. The real policy pages still have to be written and published in the admin panel.
+**Refunds** (the interface and `refund_required` flags exist; the admin panel flags cancelled paid orders but cannot refund them); transactional emails; the DTDC connection is untested with a real parcel (see "DTDC courier"), and WhatsApp messages are built but not live (see "WhatsApp order messages"); password reset UI. The real policy pages still have to be written and published in the admin panel.
 
 ## Brand assets
 

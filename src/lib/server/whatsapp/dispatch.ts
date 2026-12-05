@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { formatDate, formatINR } from "@/lib/formatters";
 import type { WhatsAppNotificationType } from "@/lib/whatsapp/types";
 import { query, queryOne } from "../db";
+import { shipmentMessageValues } from "../dtdc/settings";
 import { buildTemplateMessage, maskNumber, MissingValueError, sendMessage, toWhatsAppNumber, whatsappConfig, type TemplateValues, type WhatsAppConfig } from "./client";
 import { WHATSAPP_TEMPLATES } from "./templates";
 
@@ -58,9 +59,8 @@ async function valuesFor(orderId: string) {
     productSummary: items.map((item) => `${item.name} × ${item.quantity}`).join(", "),
     deliveredDate: delivered ? formatDate(delivered.created_at) : null,
     courierName: "DTDC",
-    // Filled once DTDC is connected; the shipped message is skipped until then.
-    trackingNumber: null,
-    expectedDelivery: null,
+    // Null until the order has a DTDC consignment; the shipped message is skipped until then.
+    ...(await shipmentMessageValues(orderId)),
   };
   return { values, orderStatus: order.order_status };
 }

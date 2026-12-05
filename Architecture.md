@@ -45,7 +45,7 @@ How the system is put together and why. For setup and day-to-day use see [README
 | `src/proxy.ts` | Admin only: refreshes the httpOnly admin session and redirects visitors with no session to the login page |
 | `src/app/pay/razorpay/`, `src/app/pay/sandbox/` | Razorpay checkout hand-off page; dev-only fake gateway page |
 | `src/components/` | `admin`, `auth`, `cart`, `checkout`, `orders`, `profile`, `shop`, `layout`, `common`, `brand`, `ui` (shadcn) |
-| `src/lib/server/` | **Server-only** code: `db.ts` (pg Pool, `withTransaction`), `http.ts` (handler wrapper, rate limit, origin), `auth.ts`, `checkout.ts` (use-cases), `commerce-config.ts` (delivery rules from the DB), `content.ts` (cached public CMS readers), `guest-token.ts`, `errors.ts`, `supabase-ca.ts`, `r2.ts` (Cloudflare R2 uploads), `payments/`, `admin/` (session, op dispatcher, ops, queries, exports, `media.ts` image storage + URL allow-list) |
+| `src/lib/server/` | **Server-only** code: `db.ts` (pg Pool, `withTransaction`), `http.ts` (handler wrapper, rate limit, origin), `auth.ts`, `checkout.ts` (use-cases), `commerce-config.ts` (delivery rules from the DB), `content.ts` (cached public CMS readers), `guest-token.ts`, `errors.ts`, `supabase-ca.ts`, `r2.ts` (Cloudflare R2 uploads), `dtdc/` (courier), `payments/`, `admin/` (session, op dispatcher, ops, queries, exports, `media.ts` image storage + URL allow-list) |
 | `src/lib/checkout/` | `contract.ts` (zod request/response schemas shared by client and server), `local-state.ts` (guest token refs, pending checkout) |
 | `src/lib/services/` | Client-side service layer: `contracts.ts` (interfaces), `repositories.ts` (backend switch), `supabase/*` (RLS reads), `api.ts` + `checkout.ts` (calls to `/api/*`), `mappers.ts`, `unavailable.ts`, `mock/` (demo catalog) |
 | `src/lib/{types,validation,config,orders,formatters,commerce,stores,hooks}` | Domain types, zod schemas, config (`commerce.ts`, `env.ts`), status metadata, pricing helpers, cart store, hooks |
@@ -53,7 +53,7 @@ How the system is put together and why. For setup and day-to-day use see [README
 | `src/lib/blog/` | Blog posts as typed Markdown files, listed in `index.ts` |
 | `src/lib/analytics.ts` | The shop events sent to the Tag Manager data layer, see §8 |
 | `src/lib/server/whatsapp/`, `src/lib/whatsapp/` | WhatsApp Cloud API client, template mapping, dispatcher and webhook handling; shared names |
-| `supabase/migrations/` | `0001` schema, `0002` RLS, `0003` functions, `0004` demo catalog (seeds only a database without real products), `0005` pg_cron, `0006` admin access + audit log, `0007` catalog / stock ledger / Storage, `0008` order admin + promotions, `0009` store settings, `0010` storefront content, `0011` WhatsApp consent, message log and queue trigger |
+| `supabase/migrations/` | `0001` schema, `0002` RLS, `0003` functions, `0004` demo catalog (seeds only a database without real products), `0005` pg_cron, `0006` admin access + audit log, `0007` catalog / stock ledger / Storage, `0008` order admin + promotions, `0009` store settings, `0010` storefront content, `0011` WhatsApp consent, message log and queue trigger, `0012` DTDC shipments |
 | `supabase/certs/` | Pinned Supabase root CA for verified TLS |
 | `scripts/` | `db-migrate`, `db-verify` (73 checks), `api-verify` (100 checks), `admin-verify` (+ `.catalog/.orders/.inventory/.cms/.settings` modules), `r2-verify` (live R2 checks), `catalog-import` + `catalog-products` + `catalog-r2` (real products and their pictures), `admin-bootstrap`, `db-url` helper |
 | `product images/` | Source pictures for the catalog import; the folder name is the price in rupees (deliberately not tracked in git) |
@@ -173,6 +173,7 @@ Lock order everywhere: **products (by id) → orders → payments → reservatio
 | `/api/cron/expire-reservations` | GET | Optional cron fallback, bearer `CRON_SECRET` |
 | `/api/webhooks/whatsapp` | GET / POST | Meta's verification handshake and signed delivery receipts (§7a) |
 | `/api/cron/whatsapp` | GET | Sends due queued messages, bearer `CRON_SECRET` |
+| `/api/cron/dtdc` | GET | Asks DTDC about open shipments, bearer `CRON_SECRET` |
 | `/api/coupons/validate` | POST | Cart preview of a coupon (server prices the cart; rate limited) |
 | `/api/admin/auth/login`, `/api/admin/auth/logout` | POST | Staff session (httpOnly cookies) |
 | `/api/admin/op/[name]` | POST | The single admin mutation dispatcher (see §11) |
@@ -197,8 +198,16 @@ The **sandbox** adapter (HMAC-SHA256 signed webhooks, local pay page) exists onl
 - **Guards.** Admin notification switches; outside `VERCEL_ENV=production` only `WHATSAPP_TEST_RECIPIENTS` are messaged (local and live share one database).
 - **Receipts.** `/api/webhooks/whatsapp` checks `X-Hub-Signature-256` over the raw body and only moves a status forward.
 - **Consent** is written after order creation by a separate, non-fatal update, so checkout works even before the migration is applied.
-- **Templates.** [templates.ts](src/lib/server/whatsapp/templates.ts) maps each notification to a template by name, language and named variables. A message with a missing value or mapping is skipped, never sent incomplete; with no DTDC integration that includes every shipped message.
-- **Status (2026-12-05).** Committed and pushed; deployment not confirmed. Migration `0011` is applied and the five templates are approved. State and open steps: [handover.md](handover.md).
+- **Templates.** [templates.ts](src/lib/server/whatsapp/templates.ts) maps each notification to a template by name, language and named variables. A message with a missing value or mapping is skipped, never sent incomplete; a shipped message without a consignment number and expected delivery is such a case (§7b).
+- **Status (2026-12-05).** Deployed. Migration `0011` is applied and the five templates are approved. State and open steps: [handover.md](handover.md).
+
+## 7b. DTDC courier
+
+- **Data.** `shipments` (migration 0012): one row per order (the duplicate guard), RLS on, no browser grants. DTDC's raw replies are kept (truncated, key removed) because the API is undocumented.
+- **Client.** `src/lib/server/dtdc/`: `https://pxapi.dtdc.in` with the `api-key` header; `consignment/softdata` (book), `consignment/track`, `consignment/cancel`. `DTDC_API` and `DTDC_LOGIN_ID` are server-only. The request shape follows community integrations, not official documentation.
+- **Booking.** `applyPaymentEvent` calls `scheduleDtdcBooking` (`after()`). It books only when switched on, for a paid order less than 24 hours old that hasn't shipped and wasn't paid through the sandbox. The row is claimed before the call; automatic booking never touches an existing row; a lost answer is recorded as unclear. No COD field is ever sent, and pickup, weight and size only when the owner entered them.
+- **Status.** `parseTracking` moves nothing unless a status word matches its list exactly; any return (RTO) blocks the update. `advance_order_from_courier()` moves a paid, non-cancelled order forwards one recorded step at a time, so the WhatsApp trigger queues the messages; a jump to delivered marks the older queued ones skipped. The only other path that moves orders is the admin's own status buttons.
+- **Guards.** Outside `VERCEL_ENV=production` DTDC is not called (local and live share one database). The WhatsApp dispatcher and the order page still work before migration 0012.
 
 ## 8. Client architecture
 
@@ -272,7 +281,7 @@ Full guide: [Admin-CMS.md](Admin-CMS.md). The panel is a second trust zone in th
 - **Refunds** – cancelling a paid order flags it `refund_required`. The interface method exists, but the Razorpay adapter does not implement it; issuing the refund and setting `refunded_paise` / `refunded` status is not built.
 - **Reconciliation** – none scheduled: a payment is recorded by the browser verification or the webhook.
 - **Emails** (confirmation, tracking link) and **password reset** – not built; rely on Supabase Auth mail, which needs custom SMTP before launch.
-- **Courier** – no DTDC integration: fulfilment is moved by hand and there is no tracking number or expected delivery date.
+- **Courier** – DTDC is built but unproven with a real parcel (§7b): required booking fields and tracking status words may need adjusting. No webhook; updates depend on the scheduled check.
 - **WhatsApp retries** need a scheduler calling `/api/cron/whatsapp`, or the Retry button; none is configured.
 - **Catalog and delivery settings** – the six real products were imported on 2026-12-01; the demo rows have since been deleted. Delivery rules come from `store_settings.delivery` (admin panel); `src/lib/config/commerce.ts` is only the fallback. There is no automatic discount, only coupons.
 - **Rate limits** are per IP; behind a proxy confirm `clientIp()` reads the right header for the host.

@@ -1,5 +1,6 @@
 import "server-only";
 import { query } from "../db";
+import { scheduleDtdcBooking } from "../dtdc/shipments";
 import { scheduleWhatsApp } from "../whatsapp/dispatch";
 import { isRazorpayConfigured, razorpayGateway } from "./razorpay";
 import { isSandboxEnabled, sandboxGateway } from "./sandbox";
@@ -63,5 +64,7 @@ export async function applyPaymentEvent(provider: string, event: VerifiedPayment
   const result: FinalizeResult = rows[0]?.r ?? { result: "no_result" };
   // Sends whatever the order's new status queued (nothing for unpaid or opted-out orders), after the response.
   scheduleWhatsApp(result.orderId);
+  // Books the parcel for a freshly paid order when that is switched on; anything else is ignored there.
+  scheduleDtdcBooking(result.orderId);
   return result;
 }

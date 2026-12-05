@@ -60,7 +60,7 @@ The dashboard shows a block only when the role may see its data (an order manage
 | `/admin/pages`, `/[slug]` | About, Contact, Privacy, Terms, Shipping, Refund: Markdown editor with preview, draft/published, SEO. Published pages are added to `/sitemap.xml` |
 | `/admin/faqs` | Help-page FAQs |
 | `/admin/reports` | Sales, products, orders, customers, inventory; CSV exports |
-| `/admin/settings/*` | Store, delivery, contact & support, notifications (preferences only), team |
+| `/admin/settings/*` | Store, delivery, contact & support, notifications (preferences only), DTDC courier, team |
 | `/admin/activity-logs` | Append-only audit trail with filters |
 
 ### Order workflow
@@ -72,6 +72,8 @@ The dashboard shows a block only when the role may see its data (an order manage
 - A cancelled or delivered order is final; repeat cancellation is refused.
 
 **WhatsApp messages** (order page): each notification with its status, time, failure reason and Meta message id. **Retry** (needs `orders.update`, audited) queues a failed or unsent one again; a sent one can't be repeated. Sending follows Settings → Notifications.
+
+**DTDC shipment** (order page): consignment number, booking state, DTDC's status and last reply. With `orders.update`: **Book with DTDC**, **Check DTDC status**, **Enter / Edit number** (for a booking made in the DTDC portal) and **Cancel booking**. All are audited. A recognised courier status moves the order through the workflow above on its own. **Settings → DTDC** (`settings.manage`) holds the two automation switches (both off at first), the delivery estimate used in the "shipped" message, the pickup address and parcel details. See README "DTDC courier".
 
 ### How revenue is counted
 

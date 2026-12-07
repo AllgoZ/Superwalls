@@ -1,8 +1,10 @@
 # WhatsApp order notifications: plan and status
 
-Brief: `prompts/metawhatsapp.md`. Written 2026-12-03, last updated 2026-12-05. **Built and pushed; deployment not confirmed, not sending to customers.**
+Brief: `prompts/metawhatsapp.md`. Written 2026-12-03, last updated 2026-12-05. **Built and deployed; five messages for two paid orders recorded as sent (2026-12-05), no delivery receipts yet.** The notification switches are on. DTDC was added afterwards: see [dtdc-plan.md](dtdc-plan.md).
 
 ## What the project actually has
+
+(As found on 2026-12-03, before the work.)
 
 | Brief assumes | Found |
 |---|---|
@@ -44,7 +46,7 @@ order status event (paid, shipped, out for delivery, delivered, cancelled)
 | 2 | Migration `0011_whatsapp.sql` | **Applied** to the live database (confirmed 2026-12-05) |
 | 3 | Service, dispatcher, webhook, cron route, admin card, opt-in | Done in code |
 | 4 | Templates and mapping (`src/lib/server/whatsapp/templates.ts`) | All five **approved** and matching the mapping on 2026-12-05 (`npm run whatsapp:check`) |
-| 5 | DTDC: tracking number, shipment and status sync | **Waiting for the API details** |
+| 5 | DTDC: tracking number, shipment and status sync | Built and deployed 2026-12-05, no parcel followed through yet ([dtdc-plan.md](dtdc-plan.md)) |
 | 6 | Vercel environment variables, deploy | Owner |
 | 7 | Meta webhook URL and subscription (only after deploy) | Owner |
 | 8 | Test with controlled orders | Needs a test number; receipts also need 6 and 7 |
@@ -61,7 +63,7 @@ order status event (paid, shipped, out for delivery, delivered, cancelled)
 6. The three switches in Settings → Notifications (testing needs them on too).
 7. A line in the Privacy page: the mobile number is shared with Meta (WhatsApp) for order updates.
 
-**DTDC**
+**DTDC** (asked before the integration was built; the current open points are in [dtdc-plan.md](dtdc-plan.md))
 
 1. API documentation (PDF or portal pages) for the product you have: shipment creation, tracking, cancellation.
 2. Test and production base URLs.
@@ -88,7 +90,7 @@ Use a real phone you own, listed in `WHATSAPP_TEST_RECIPIENTS`. Locally use Razo
 | # | Test | Steps | Expect |
 |---|---|---|---|
 | 1 | Confirmation | Pay a test order with the box ticked | One message; admin order page shows Sent, then Delivered once the webhook works |
-| 2 | Shipped | Admin: Confirm → Start processing → Mark as shipped | Until DTDC is connected: no message, the row is marked skipped (no tracking number) |
+| 2 | Shipped | Admin: Confirm → Start processing → Mark as shipped | Sends only when the order has a DTDC consignment number and an expected delivery; otherwise the row is marked skipped |
 | 3 | Out for delivery | Admin: Out for delivery | One message |
 | 4 | Delivered | Admin: Mark as delivered | One message |
 | 5 | Cancelled | Cancel another paid test order | One cancellation message |

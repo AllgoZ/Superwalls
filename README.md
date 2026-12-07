@@ -72,9 +72,9 @@ Images uploaded in the admin panel (product images, category images, banners, th
 
 ## WhatsApp order messages
 
-Customers who leave the box "Send me order updates from SuperWalls on WhatsApp" ticked (ticked by default, on the review step) can receive: order confirmed, shipped, out for delivery, delivered and cancelled, for **paid** orders only. Messages go to the **mobile number entered at checkout** with the delivery address, for guests and signed-in customers alike (not a profile number); only Indian mobile numbers are sent to.
+Customers who leave the box "Send me order updates from SuperWalls on WhatsApp" ticked (ticked by default, on the review step) can receive: order confirmed, shipped, delivered and cancelled, for **paid** orders only (no out-for-delivery message since 2026-12-07). Messages go to the **mobile number entered at checkout** with the delivery address, for guests and signed-in customers alike (not a profile number); only Indian mobile numbers are sent to.
 
-**Status (2026-12-05): not sending yet.** The code is deployed. Migration `0011` is applied, and the five templates mapped in [templates.ts](src/lib/server/whatsapp/templates.ts) are approved by Meta. Still needed: the variables above in the hosting environment, the Meta webhook, and the switches in **Settings → Notifications** turned on (all start off). The **shipped** message needs a consignment number and an expected delivery from the DTDC shipment (see "DTDC courier"); without them it is skipped, never guessed.
+**Status (2026-12-05): messages are being accepted by Meta; delivery receipts have not been seen.** The code is deployed. Migration `0011` is applied, and the five templates mapped in [templates.ts](src/lib/server/whatsapp/templates.ts) are approved by Meta. The switches in **Settings → Notifications** (all off at first) are on. Still needed: set up or check the Meta webhook, which records delivery and read receipts. The **shipped** message needs a consignment number and an expected delivery from the DTDC shipment (see "DTDC courier"); without them it is skipped, never guessed.
 
 - `npm run whatsapp:check` (read-only, sends nothing) shows the number, webhook subscription and templates of the configured account. A number can only send the templates of **its own** WhatsApp Business Account.
 - The admin order page lists each message (status, time, failure reason, Meta id) with **Retry** for failed or unsent ones.
@@ -116,12 +116,21 @@ Without R2 credentials the script uses Cloudinary instead (`CLOUDINARY_CLOUD_NAM
 
 Re-running refreshes pictures, text and prices (overwriting admin-panel edits to them) and never overwrites stock.
 
+## Order downloads (admin)
+
+**Not deployed yet.** Needs the `orders.export` permission; every download is audit-logged.
+
+- **Orders → Download Excel:** all orders matching the filters, with the columns of DTDC's Plugin Orders screen plus receiver, address, items and value. DTDC's upload format is not known, so it may need changing. Filter to Paid and Placed before using it for shipping.
+- **A paid order → Downloads:** **Bill (PDF)** and **Delivery address (PDF)** (A6 label; not for cancelled or refunded orders). Seller address and contacts come from **Settings**; the bill is not a GST tax invoice. The PDFs print Latin text only and say when something could not be printed.
+
 ## DTDC courier
 
-**Status (2026-12-05): built and migration `0012` applied, not yet tried with a real parcel.** It is back-office only: customer pages have no DTDC button, field or tracking number. DTDC's API is not publicly documented; the request shape comes from community integrations and the tracking reply format is unknown until the first real consignment. Plan and test steps: [prompts/dtdc-plan.md](prompts/dtdc-plan.md).
+**Status (2026-12-05): deployed, migration `0012` applied, switches off.** The first booking was refused by DTDC because the first address line was too short (a bare door number); that is not fixed yet. A consignment made in DTDC's portal can be tracked by typing its number on the order; statuses after pickup have not been seen. Customers can follow their parcel on `/track` (added and deployed 2026-12-07). DTDC's API is not publicly documented; the request shape comes from community integrations. Orders cannot be sent to the portal's Plugin Orders list (no way to do that was found). Plan and test steps: [prompts/dtdc-plan.md](prompts/dtdc-plan.md).
 
 - **Booking:** after a verified payment (when switched on), or with **Book with DTDC** on the admin order page. The delivery address, order number and order value are sent; pickup address, weight and size only if entered in **Settings → DTDC**. If DTDC refuses, its reason is shown; a consignment number can also be typed by hand. A failed automatic booking is never retried automatically.
 - **Tracking:** **Check DTDC status** on the order, or `GET /api/cron/dtdc` (bearer `CRON_SECRET`) for all open shipments. Recognised statuses move a paid order to shipped, out for delivery or delivered, which queues the WhatsApp messages. Unrecognised ones and returns change nothing; DTDC's last reply is shown on the order.
+- **Tracking number:** on a paid order, **Save and start tracking** stores it and asks DTDC at once.
+- **Customer lookup (`/track`):** order number or tracking number shows Confirmed → Shipped → Delivered and DTDC's journey (event, hub, time). No name, phone, address, items or amount, because order numbers can be guessed. DTDC is asked only about numbers saved on paid orders. A lookup also moves the order if DTDC is ahead and automatic updates are on. Plan: [prompts/dtdc-tracking-plan.md](prompts/dtdc-tracking-plan.md).
 - **Schedule:** [vercel.json](vercel.json) runs the check once a day (the Hobby plan's limit). For updates within minutes, have a scheduler call the route every 15 minutes.
 - **Safety:** both switches start off; only the live site calls DTDC; sandbox payments are never booked. Cancelling an order does not cancel the consignment: use **Cancel booking**.
 - The Privacy page should say that name, mobile number and address are shared with DTDC.
@@ -135,7 +144,7 @@ Re-running refreshes pictures, text and prices (overwriting admin-panel edits to
 | `/cart`, `/checkout`, `/buy` | Cart, whole-cart checkout, and single-product **Buy Now** checkout |
 | `/checkout/return?order=SW-…` | **Step 3.** Confirms the payment *with the server*; shows pending / failed (Retry Payment) / success |
 | `/orders`, `/orders/[orderNumber]` | Order history and details (RLS for accounts, tracking tokens for guests) |
-| `/track` | Guest order lookup (order number + tracking code) |
+| `/track` | Parcel status by order or tracking number; full order details with order number + tracking code |
 | `/login`, `/signup`, `/profile` | Auth, saved addresses, profile |
 | `/help`, `/privacy`, `/terms` | FAQ (from the admin panel) and legal pages (built-in text until staff publish their own) |
 | `/blog`, `/blog/[slug]` | Blog posts (kept in the code) |
@@ -280,7 +289,7 @@ Covers the 17 acceptance scenarios. **Not covered by these scripts:** browser UI
 
 (Status, owners of each action and a prioritised plan are in [handover.md](handover.md).)
 
-**Refunds** (the interface and `refund_required` flags exist; the admin panel flags cancelled paid orders but cannot refund them); transactional emails; the DTDC connection is untested with a real parcel (see "DTDC courier"), and WhatsApp messages are built but not live (see "WhatsApp order messages"); password reset UI. The real policy pages still have to be written and published in the admin panel.
+**Refunds** (the interface and `refund_required` flags exist; the admin panel flags cancelled paid orders but cannot refund them); transactional emails; no parcel has yet been followed through the DTDC connection (see "DTDC courier"), and WhatsApp delivery receipts have not been seen (see "WhatsApp order messages"); password reset UI. The real policy pages still have to be written and published in the admin panel.
 
 ## Brand assets
 

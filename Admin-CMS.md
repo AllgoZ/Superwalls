@@ -52,7 +52,7 @@ The dashboard shows a block only when the role may see its data (an order manage
 | `/admin` | KPIs, sales analytics with range selector (today … custom), comparison with the previous period, revenue/orders charts, recent orders, attention list, top products, low stock, new customers, recent activity |
 | `/admin/products`, `/new`, `/[id]` | List (search, category/status/stock filters, sort, pagination, bulk actions), create/edit form, image upload with primary + reordering, publish/unpublish/archive/duplicate/feature/delete |
 | `/admin/categories` | Create, edit, order, activate; deletion refused while products use the category |
-| `/admin/orders`, `/[id]` | Status tabs, search (number/name/phone/email), filters, CSV export; detail with customer, delivery, items, totals, payment attempts, a timeline built only from real records, internal notes, print |
+| `/admin/orders`, `/[id]` | Status tabs, search (number/name/phone/email), filters, CSV export, Excel download; detail with customer, delivery, items, totals, payment attempts, a timeline built only from real records, internal notes, print, bill and address PDFs |
 | `/admin/customers`, `/[id]` | Registered customers and guests (guest id = `g-<md5 of email>`), order history, name/phone corrections only |
 | `/admin/inventory`, `/history` | Available = on hand − reserved; atomic adjustments with reason; append-only stock ledger; low-stock thresholds |
 | `/admin/promotions`, `/[id]` | Percent/fixed coupons, min order, cap, dates, total and per-customer limits, usage history |
@@ -71,9 +71,11 @@ The dashboard shows a block only when the role may see its data (an order manage
 - **Paid:** stock goes back on the shelf (ledger entry), the payment is flagged `refund_required`, and the order stays `paid` until a refund is actually processed by the gateway.
 - A cancelled or delivered order is final; repeat cancellation is refused.
 
+**Order downloads** (built 2026-12-05, not deployed yet; need `orders.export`, audit-logged): **Download Excel** on the list takes every order matching the filters, for DTDC (the Plugin Orders screen's columns plus receiver, address, items and value; DTDC's upload format is not known). A paid order offers **Bill (PDF)** and **Delivery address (PDF)** (A6; not for cancelled or refunded orders). The PDFs print Latin text only and say when something was replaced. Enter the shop address in Settings, or they show none.
+
 **WhatsApp messages** (order page): each notification with its status, time, failure reason and Meta message id. **Retry** (needs `orders.update`, audited) queues a failed or unsent one again; a sent one can't be repeated. Sending follows Settings → Notifications.
 
-**DTDC shipment** (order page): consignment number, booking state, DTDC's status and last reply. With `orders.update`: **Book with DTDC**, **Check DTDC status**, **Enter / Edit number** (for a booking made in the DTDC portal) and **Cancel booking**. All are audited. A recognised courier status moves the order through the workflow above on its own. **Settings → DTDC** (`settings.manage`) holds the two automation switches (both off at first), the delivery estimate used in the "shipped" message, the pickup address and parcel details. See README "DTDC courier".
+**DTDC shipment** (order page): consignment number, booking state, DTDC's status and last reply. With `orders.update`: **Book with DTDC**, **Check DTDC status**, **Add / Edit tracking number** (for a booking made in the DTDC portal; the box is open on a paid order without one) and **Cancel booking**. All are audited. **Save and start tracking** also asks DTDC at once, so the order can move to shipped straight away. A recognised courier status moves the order through the workflow above on its own. **Settings → DTDC** (`settings.manage`) holds the two automation switches (both off at first), the delivery estimate used in the "shipped" message, the pickup address and parcel details. See README "DTDC courier".
 
 ### How revenue is counted
 
@@ -110,7 +112,7 @@ npm run dev -- --port 3457            # any free port
 BASE_URL=http://localhost:3457 npm run admin:verify
 ```
 
-`admin:verify` creates temporary staff and customer accounts (`zz-adm-*`), exercises authentication, every role against every module, direct unauthorised API calls, validation, concurrency (parallel stock removals, single-use coupon races), checkout enforcement, storefront synchronisation and revenue correctness, then removes its data. Results are recorded in [handover.md](handover.md).
+`admin:verify` creates temporary staff and customer accounts (`zz-adm-*`), exercises authentication, every role against every module, direct unauthorised API calls, validation, concurrency (parallel stock removals, single-use coupon races), checkout enforcement, storefront synchronisation and revenue correctness, then removes its data. It has no DTDC checks. Results are recorded in [handover.md](handover.md).
 
 ## 6. Outstanding configuration
 
@@ -119,5 +121,6 @@ BASE_URL=http://localhost:3457 npm run admin:verify
 - Publish real **Privacy** and **Terms** pages (Pages). The six real products were imported on 2026-12-01 (handover §11); the demo products have been deleted.
 - **Image storage (Cloudflare R2):** live (an upload from the live admin was verified on 2026-12-02). A deployed environment needs the five `R2_*` variables; without them uploads use the Supabase bucket below.
 - The Storage bucket `catalog` and its policies are created by migration 0007 (legacy/fallback uploads; existing images keep working). If a migration environment can't write to `storage.*`, create the public bucket manually and add the four `catalog_staff_*` policies from that file.
-- **Notifications:** email is not connected. WhatsApp is built but not live (README "WhatsApp order messages"); its three switches, all off at first, are *Order confirmation* (confirmed and cancelled), *Shipping updates* (shipped, out for delivery) and *Delivery updates* (delivered).
+- **Notifications:** email is not connected. WhatsApp messages are being accepted by Meta, with no delivery receipts recorded yet (README "WhatsApp order messages"); its three switches, off at first and turned on by 2026-12-05, are *Order confirmation* (confirmed and cancelled), *Shipping updates* (shipped; no out-for-delivery message is sent since 2026-12-07) and *Delivery updates* (delivered).
+- **DTDC courier:** deployed; the first booking was refused (short address line, not fixed) and no parcel has been followed through yet. Save **Settings → DTDC courier** (service type, delivery estimate, switches). Steps: handover §4 item 14.
 - Refund processing is not built: handle `refund_required` orders in the Razorpay dashboard.

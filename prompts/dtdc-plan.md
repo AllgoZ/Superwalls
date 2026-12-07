@@ -1,5 +1,7 @@
 # DTDC integration plan
 
+**Status (2026-12-05):** built, migration `0012` applied, deployed (`9bfd590`). Owner steps 1 and 2 are done. First real results below; no parcel has been followed to delivery. Back-office only: nothing is added to customer pages.
+
 ## Goal
 
 1. A paid order creates a consignment in DTDC with the customer's delivery address.
@@ -44,13 +46,21 @@ Not proven until the first real parcel:
 
 ## Owner steps
 
-1. Approve applying migration 0012 to the database.
-2. Add `DTDC_API` and `DTDC_LOGIN_ID` in Vercel (server-only), then deploy.
+1. ~~Approve applying migration 0012 to the database.~~ Done 2026-12-05.
+2. ~~Add `DTDC_API` and `DTDC_LOGIN_ID` in Vercel (server-only), then deploy.~~ In place (a live booking reached DTDC).
 3. Settings → DTDC: delivery estimate, pickup details if DTDC needs them, then the two switches.
 4. Settings → Notifications: shipping and delivery updates on.
 5. For messages within minutes, call `/api/cron/dtdc` every 15 minutes from a scheduler (Vercel Hobby
    cron runs once a day only).
 6. Mention DTDC in the Privacy Policy (name, phone and address are shared with it).
+
+## First real results (2026-12-05)
+
+- **Booking refused:** `WRONG_INPUT`, Destination Address Line 1 too short (door number only). Proposed, not made: send door number and area together as line 1; show DTDC's full message.
+- **Portal-made consignment, tracked read-only:** `status` and `events[].type` with `event_time` in epoch ms; seen `softdata_upload`, `pickup_awaited`; service type `LITE`; no expected delivery field. The parser leaves the order where it is, as intended.
+- **Plugin Orders:** no way for a custom site to add waiting orders was found (DTDC's WordPress plugins book directly). Open question for DTDC.
+- **Instead, for now:** the admin Excel and PDF downloads (built, not deployed) and hand-typed consignment numbers.
+- **Ask DTDC:** Plugin Orders API; required fields and limits; enabled service types; editing and cancelling; charging point; pre-allotted numbers; status list; expected delivery; webhook; test environment; their Excel upload sample.
 
 ## First real test
 

@@ -45,7 +45,7 @@ How the system is put together and why. For setup and day-to-day use see [README
 | `src/proxy.ts` | Admin only: refreshes the httpOnly admin session and redirects visitors with no session to the login page |
 | `src/app/pay/razorpay/`, `src/app/pay/sandbox/` | Razorpay checkout hand-off page; dev-only fake gateway page |
 | `src/components/` | `admin`, `auth`, `cart`, `checkout`, `orders`, `profile`, `shop`, `layout`, `common`, `brand`, `ui` (shadcn) |
-| `src/lib/server/` | **Server-only** code: `db.ts` (pg Pool, `withTransaction`), `http.ts` (handler wrapper, rate limit, origin), `auth.ts`, `checkout.ts` (use-cases), `commerce-config.ts` (delivery rules from the DB), `content.ts` (cached public CMS readers), `guest-token.ts`, `errors.ts`, `supabase-ca.ts`, `r2.ts` (Cloudflare R2 uploads), `dtdc/` (courier), `payments/`, `admin/` (session, op dispatcher, ops, queries, exports, `media.ts` image storage + URL allow-list) |
+| `src/lib/server/` | **Server-only** code: `db.ts` (pg Pool, `withTransaction`), `http.ts` (handler wrapper, rate limit, origin), `auth.ts`, `checkout.ts` (use-cases), `commerce-config.ts` (delivery rules from the DB), `content.ts` (cached public CMS readers), `guest-token.ts`, `errors.ts`, `supabase-ca.ts`, `r2.ts` (Cloudflare R2 uploads), `dtdc/` (courier), `payments/`, `admin/` (session, op dispatcher, ops, queries, exports, `documents/` order Excel and PDFs, `media.ts` image storage + URL allow-list) |
 | `src/lib/checkout/` | `contract.ts` (zod request/response schemas shared by client and server), `local-state.ts` (guest token refs, pending checkout) |
 | `src/lib/services/` | Client-side service layer: `contracts.ts` (interfaces), `repositories.ts` (backend switch), `supabase/*` (RLS reads), `api.ts` + `checkout.ts` (calls to `/api/*`), `mappers.ts`, `unavailable.ts`, `mock/` (demo catalog) |
 | `src/lib/{types,validation,config,orders,formatters,commerce,stores,hooks}` | Domain types, zod schemas, config (`commerce.ts`, `env.ts`), status metadata, pricing helpers, cart store, hooks |
@@ -80,6 +80,8 @@ Import rule: anything under `src/lib/server/` starts with `import "server-only"`
 | `promotions`, `promotion_redemptions`, `order_notes` | Coupons, one redemption row per order that used one, internal order notes (0008). No browser access. |
 | `store_settings` | Key/value business settings; `is_public` rows (store, delivery, contact, footer) are readable by the storefront (0009). |
 | `homepage_banners`, `cms_sections`, `cms_pages`, `faqs` | Storefront content (0010); the public may read only published / active / visible rows. |
+| `whatsapp_messages` | One row per order and notification type: queue and delivery log (0011, §7a). No browser access. |
+| `shipments` | One DTDC consignment per order: state, number, courier status and DTDC's last replies (0012, §7b). No browser access. |
 
 Images are stored as **public URL strings** (not files) in `products.images` (jsonb `[{src, alt}]`), `categories.image_url`, `homepage_banners.desktop_image_url/mobile_image_url` and the `store_settings` logo; the files themselves live in Supabase Storage, Cloudflare R2, Cloudinary or the app's own `/products/` folder (§8.1). `order_items.image_src` snapshots the first product image at purchase.
 
@@ -104,6 +106,7 @@ All are `SECURITY DEFINER`; a final loop revokes `EXECUTE` from `public`/`anon`/
 | `get_guest_order`, `claim_guest_orders` | Guest lookup by `(order_number, sha256(token))`; claim to an account after proven ownership. |
 | `expire_reservations` | Releases expired holds; cancels unpaid orders after 24 h. Run by pg_cron every minute, lazily on checkout, and via the optional cron route. |
 | `check_rate_limit` | Atomic window counter. |
+| `advance_order_from_courier` (0012) | Moves a paid order with a booked consignment forward to the courier's stage, one recorded step at a time; never backwards, never a cancelled order. |
 | `set_order_status` | Original guarded fulfilment transition; no caller (the admin panel uses `admin_set_order_status`). |
 | `order_json`, `add_order_event` | Serialisation and timeline helpers. |
 
@@ -165,6 +168,7 @@ Lock order everywhere: **products (by id) → orders → payments → reservatio
 | `/api/checkout` | POST | Create/resume order and payment session |
 | `/api/orders/retry-payment` | POST | Retry for an unpaid order |
 | `/api/orders/track` | POST | Guest lookup |
+| `/api/orders/track-shipment` | POST | Parcel status by order or tracking number; no personal data; rate limited (§7b) |
 | `/api/orders/claim` | POST | Attach guest orders to the signed-in account |
 | `/api/payments/verify` | POST | Server-side check of a browser-returned payment |
 | `/api/payments/webhook/[provider]` | POST | Signed provider webhook |
@@ -179,6 +183,8 @@ Lock order everywhere: **products (by id) → orders → payments → reservatio
 | `/api/admin/op/[name]` | POST | The single admin mutation dispatcher (see §11) |
 | `/api/admin/upload` | POST | Image upload: permission + size + magic-byte checks, then a signed `PUT` to Cloudflare R2 (Supabase Storage with the admin's own token when R2 isn't configured); returns the public URL |
 | `/api/admin/export/[kind]` | GET | CSV exports (orders, customers, sales, products, inventory, adjustments); permission-gated and audited |
+| `/api/admin/export/orders-xlsx` | GET | Excel of the filtered orders for DTDC; `orders.export`, audited |
+| `/api/admin/orders/[id]/documents/[kind]` | GET | `bill` or `label` PDF of a paid order; `orders.export`, audited |
 
 Every handler goes through `handle()` in `src/lib/server/http.ts`: maps `ApiError`/SQL errors to stable `{ error: { code, message } }` JSON, re-throws Next control-flow errors with `unstable_rethrow`, never leaks internals.
 
@@ -207,6 +213,10 @@ The **sandbox** adapter (HMAC-SHA256 signed webhooks, local pay page) exists onl
 - **Client.** `src/lib/server/dtdc/`: `https://pxapi.dtdc.in` with the `api-key` header; `consignment/softdata` (book), `consignment/track`, `consignment/cancel`. `DTDC_API` and `DTDC_LOGIN_ID` are server-only. The request shape follows community integrations, not official documentation.
 - **Booking.** `applyPaymentEvent` calls `scheduleDtdcBooking` (`after()`). It books only when switched on, for a paid order less than 24 hours old that hasn't shipped and wasn't paid through the sandbox. The row is claimed before the call; automatic booking never touches an existing row; a lost answer is recorded as unclear. No COD field is ever sent, and pickup, weight and size only when the owner entered them.
 - **Status.** `parseTracking` moves nothing unless a status word matches its list exactly; any return (RTO) blocks the update. `advance_order_from_courier()` moves a paid, non-cancelled order forwards one recorded step at a time, so the WhatsApp trigger queues the messages; a jump to delivered marks the older queued ones skipped. The only other path that moves orders is the admin's own status buttons.
+- **Surface.** Server code, admin order card, Settings → DTDC courier, the cron route and, since 2026-12-07 (owner's decision, replacing "back-office only"), parcel status on `/track`. Saving a tracking number in the admin panel runs one status check.
+- **Public lookup** (`public-tracking.ts`). Takes an order number or tracking number of a paid order, so DTDC is never asked about other parcels. Order numbers are guessable: the answer has no name, phone, address, items or amount, and only the event name, hub and time are read from DTDC's reply. The reply is fetched live (the stored one is the fallback); if the courier is ahead of the order and `autoStatus` is on, `syncShipment` runs in `after()`.
+- **Messages.** The trigger still queues `out_for_delivery`; the dispatcher marks it skipped, so customers get confirmed, shipped, delivered (and cancelled).
+- **Status (2026-12-05).** Deployed with both switches off. The first booking was refused (`WRONG_INPUT`: Destination Address Line 1 too short; DTDC answers HTTP 200 with the refusal in `data[0]`). A portal-made consignment tracks with `status` and `events[].type` (`softdata_upload`, `pickup_awaited`), no expected delivery field.
 - **Guards.** Outside `VERCEL_ENV=production` DTDC is not called (local and live share one database). The WhatsApp dispatcher and the order page still work before migration 0012.
 
 ## 8. Client architecture
@@ -254,13 +264,17 @@ The storefront crops product pictures to a square (`object-cover`), which is why
 | Abuse | DB-backed rate limits on checkout, retry, track, claim, verify |
 | WhatsApp credentials and receipts | Token and app secret are server-only; webhook signature checked over the raw body; numbers are masked in logs |
 | Unwanted or duplicate messages | Opt-in and paid order required; one row per order and type; only test numbers outside Vercel production |
+| Order downloads | Same permissions and audit trail as exports. Excel cells are all text (nothing is evaluated as a formula); a bill needs a paid order, a label a paid order that isn't cancelled or refunded |
+| Courier credentials and bookings | `DTDC_API` is server-only and removed from stored replies; admin actions need `orders.update` and are audited; one shipment row per order; DTDC is called only from Vercel production unless explicitly allowed |
+| Wrong courier status | An exact list of status words; returns block the update; a customer can only look, never set a status |
+| Public parcel lookup | Per-IP limits (15 a minute, 120 an hour); no personal data in the answer; DTDC asked only about numbers saved on paid orders |
 | Image storage credentials | R2 key pair is server-only, scoped to one bucket; in the app only the permission-checked upload route uses it (the hand-run `catalog-r2` and `r2-verify` scripts also do); never `NEXT_PUBLIC_`. No browser CORS rule is needed |
 | Cloudinary credentials | API key and secret are server-only and used by the import script alone; the app never reads them |
 | Image URL integrity | `assertAllowedImageUrl` accepts only our R2 public prefix, the Supabase bucket prefix, our own Cloudinary cloud and bundled `/products/*`; rejects dot segments, query/fragment, backslashes, encoded slashes and look-alike hosts |
 
 ## 10. Verification
 
-`npm run db:verify` (73 DB checks incl. a 12-way oversell race and RLS denials), `npm run api:verify` (100 HTTP checks at the last run, against `npm run dev` with the sandbox gateway and the demo products published, so it needs a database that still seeds them: the live one no longer does), `npm run admin:verify` (admin CMS: sessions and roles, every module, direct unauthorised calls, stock/coupon races, checkout enforcement, storefront synchronisation, content sanitisation, revenue correctness; 367 checks at the last full run, 2026-10-27, before the R2 checks were added), `npm run r2:verify` (live Cloudflare R2: signed upload, public delivery, anonymous writes refused; needs the `R2_*` variables; it uploads from a plain script, so it cannot see problems that only occur inside Next.js, such as the `411 MissingContentLength` fixed on 2026-12-02: also test `/api/admin/upload` itself), `npm run catalog:import -- --dry-run` (catalog files only; changes nothing), plus `typecheck`, `lint`, `build`. The database runs on Supabase in Mumbai (`ap-south-1`, moved from Tokyo on 2026-12-02; the app's Vercel functions run in `bom1`); the pooler allows 15 session connections, so run `db:verify` while the dev server is idle. In a real browser, only the Razorpay test payment (netbanking success and failure) and phone-sized headless views of the home, product and cart pages have been run; the other UI flows have not. The Razorpay checks are not yet in the repo, and `db:verify`, `api:verify` and `admin:verify` have not been run since the 2026-11-30 change to the image allow-list. The repository has no automated WhatsApp send test (`api:verify` only checks that the two routes refuse unsigned or unauthorised calls, and has not been run with them). Current results and known harness limits: [handover.md](handover.md).
+`npm run db:verify` (73 DB checks incl. a 12-way oversell race and RLS denials), `npm run api:verify` (100 HTTP checks at the last run, against `npm run dev` with the sandbox gateway and the demo products published, so it needs a database that still seeds them: the live one no longer does), `npm run admin:verify` (admin CMS: sessions and roles, every module, direct unauthorised calls, stock/coupon races, checkout enforcement, storefront synchronisation, content sanitisation, revenue correctness; 367 checks at the last full run, 2026-10-27, before the R2 checks were added), `npm run r2:verify` (live Cloudflare R2: signed upload, public delivery, anonymous writes refused; needs the `R2_*` variables; it uploads from a plain script, so it cannot see problems that only occur inside Next.js, such as the `411 MissingContentLength` fixed on 2026-12-02: also test `/api/admin/upload` itself), `npm run catalog:import -- --dry-run` (catalog files only; changes nothing), plus `typecheck`, `lint`, `build`. The database runs on Supabase in Mumbai (`ap-south-1`, moved from Tokyo on 2026-12-02; the app's Vercel functions run in `bom1`); the pooler allows 15 session connections, so run `db:verify` while the dev server is idle. In a real browser, only the Razorpay test payment (netbanking success and failure) and phone-sized headless views of the home, product and cart pages have been run; the other UI flows have not. The Razorpay checks are not yet in the repo, and `db:verify`, `api:verify` and `admin:verify` have not been run since the 2026-11-30 change to the image allow-list. None of the scripts covers DTDC: it was checked once on 2026-12-05 with a throwaway harness (in-memory Postgres, stand-in DTDC and Meta, 49 checks) and never against DTDC's booking route. The repository has no automated WhatsApp send test (`api:verify` only checks that the two routes refuse unsigned or unauthorised calls, and has not been run with them). Current results and known harness limits: [handover.md](handover.md).
 
 ## 11. Admin CMS (summary)
 
@@ -281,7 +295,7 @@ Full guide: [Admin-CMS.md](Admin-CMS.md). The panel is a second trust zone in th
 - **Refunds** – cancelling a paid order flags it `refund_required`. The interface method exists, but the Razorpay adapter does not implement it; issuing the refund and setting `refunded_paise` / `refunded` status is not built.
 - **Reconciliation** – none scheduled: a payment is recorded by the browser verification or the webhook.
 - **Emails** (confirmation, tracking link) and **password reset** – not built; rely on Supabase Auth mail, which needs custom SMTP before launch.
-- **Courier** – DTDC is built but unproven with a real parcel (§7b): required booking fields and tracking status words may need adjusting. No webhook; updates depend on the scheduled check.
+- **Courier** – DTDC is built but no parcel has been followed through it (§7b): a short first address line is refused (not fixed), further required booking fields and later status words may need adjusting. No webhook; updates depend on the scheduled check.
 - **WhatsApp retries** need a scheduler calling `/api/cron/whatsapp`, or the Retry button; none is configured.
 - **Catalog and delivery settings** – the six real products were imported on 2026-12-01; the demo rows have since been deleted. Delivery rules come from `store_settings.delivery` (admin panel); `src/lib/config/commerce.ts` is only the fallback. There is no automatic discount, only coupons.
 - **Rate limits** are per IP; behind a proxy confirm `clientIp()` reads the right header for the host.

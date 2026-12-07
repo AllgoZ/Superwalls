@@ -2,6 +2,8 @@ import "server-only";
 import { z } from "zod";
 import { dtdcSettingsSchema, trackingNumberSchema } from "@/lib/admin/schemas/dtdc";
 import { queryOne } from "../../db";
+import { dtdcCallsAllowed, dtdcConfig } from "../../dtdc/client";
+import { readDtdcSettings } from "../../dtdc/settings";
 import { bookShipment, cancelShipment, setTrackingNumber, syncShipment } from "../../dtdc/shipments";
 import { enforceRateLimit } from "../../http";
 import { defineOp } from "../op";
@@ -31,15 +33,18 @@ export const dtdcOps = [
     name: "orders.dtdcSetNumber",
     permission: "orders.update",
     input: z.object({ orderId, trackingNumber: trackingNumberSchema, expectedDelivery: z.string().trim().max(60) }),
-    async run(_ctx, input) {
+    async run({ admin }, input) {
+      await limit(admin.userId);
       await setTrackingNumber(input.orderId, input.trackingNumber, input.expectedDelivery);
-      return { orderId: input.orderId };
+      // Tracking starts now. The number is already saved, so a courier problem doesn't fail the action.
+      const check = dtdcConfig() && dtdcCallsAllowed() ? await syncShipment(input.orderId).catch(() => null) : null;
+      return { orderId: input.orderId, check, autoStatus: (await readDtdcSettings()).autoStatus };
     },
     audit: (input, result) => ({
       action: "order.dtdc_number",
       entityType: "order",
       entityId: result.orderId,
-      summary: `Set DTDC consignment number ${input.trackingNumber}`,
+      summary: `Set DTDC consignment number ${input.trackingNumber}${result.check?.advanced ? ` (order moved to ${result.check.stage?.replace(/_/g, " ")})` : ""}`,
     }),
   }),
 

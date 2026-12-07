@@ -214,6 +214,10 @@ try {
     check("garbage token cannot read it", (await track(guest.orderNumber, "x".repeat(43))).status === 404);
     check("wrong token and unknown order look identical", (await track("SW-000000-9999", guest.guestToken)).status === 404);
     check("order number alone is not enough (validation)", (await api("/api/orders/track", { body: { orderNumber: guest.orderNumber } })).status === 400);
+    const parcel = (reference) => api("/api/orders/track-shipment", { body: { reference }, ip: "198.51.100.31" });
+    check("parcel lookup refuses junk input", (await parcel("!!")).status === 400);
+    check("parcel lookup: an unknown number is 404", (await parcel("ZZ000000000")).status === 404);
+    check("parcel lookup: an unpaid order is 404", (await parcel(guest.orderNumber)).status === 404);
     const rl = [];
     for (let i = 0; i < 64; i++) rl.push((await track(guest.orderNumber, "y".repeat(43), "203.0.113.9")).status);
     check("guest tracking is rate limited (429)", rl.includes(429), rl.join(","));

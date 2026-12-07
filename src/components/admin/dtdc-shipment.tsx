@@ -75,6 +75,7 @@ export async function DtdcShipment({ admin, orderId, orderStatus, paymentStatus 
         canCheck={live && booked && !finished}
         canCancel={live && booked && shipment.source === "api" && (unshipped || orderStatus === "cancelled")}
         canEditNumber={paid && orderStatus !== "cancelled" && orderStatus !== "pending_payment"}
+        startOpen={paid && !finished && orderStatus !== "pending_payment" && !shipment?.trackingNumber}
       />
 
       {shipment?.lastReply ? (

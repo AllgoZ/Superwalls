@@ -67,6 +67,8 @@ async function valuesFor(orderId: string) {
 
 async function deliver(config: WhatsAppConfig, row: Claimed, switches: Record<string, unknown>, allow: string[]) {
   const to = toWhatsAppNumber(row.phone);
+  // Owner's choice: customers get confirmed, shipped and delivered. The trigger still queues this one.
+  if (row.notification_type === "out_for_delivery") return void (await skip(row.id, "Out for delivery messages are not sent."));
   if (!to) return void (await fail(row.id, "INVALID_PHONE", "Not a valid Indian mobile number."));
   if (allow.length && !allow.includes(to)) return void (await skip(row.id, "Not in the test recipient list."));
   if (switches[SWITCH[row.notification_type]] !== true) return void (await skip(row.id, "Turned off in Settings → Notifications."));

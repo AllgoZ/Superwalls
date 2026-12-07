@@ -175,7 +175,7 @@ export function ContactSettingsForm({ initial }: { initial: ContactSettings }) {
 const NOTIFICATION_ROWS: { key: keyof NotificationSettings; label: string; hint: string }[] = [
   { key: "orderConfirmation", label: "Order confirmation", hint: "When a payment is verified, and when a paid order is cancelled." },
   { key: "orderProcessing", label: "Order processing", hint: "When an order moves to processing. No WhatsApp message yet." },
-  { key: "shippingUpdates", label: "Shipping updates", hint: "When an order ships or is out for delivery." },
+  { key: "shippingUpdates", label: "Shipping updates", hint: "When an order ships." },
   { key: "deliveryUpdates", label: "Delivery updates", hint: "When an order is delivered." },
   { key: "lowStockAlerts", label: "Low-stock alerts", hint: "When a product reaches its alert level." },
 ];

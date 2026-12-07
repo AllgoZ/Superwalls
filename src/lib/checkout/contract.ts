@@ -43,6 +43,29 @@ export const trackOrderRequestSchema = z.object({
 });
 export type TrackOrderRequest = z.infer<typeof trackOrderRequestSchema>;
 
+/** Public parcel lookup: an order number, or the courier's tracking number (6 to 30 letters and digits). */
+export const trackShipmentRequestSchema = z.object({
+  reference: z
+    .string()
+    .max(60)
+    .transform((value) => value.replace(/\s+/g, "").toUpperCase())
+    .refine((value) => ORDER_NUMBER_REGEX.test(value) || /^[A-Z0-9]{6,30}$/.test(value), "Enter your order number or tracking number."),
+});
+
+export type ShipmentStage = "confirmed" | "shipped" | "delivered" | "cancelled";
+
+/** What anyone holding an order or tracking number may see: no name, phone, address, items or amount. */
+export interface ShipmentTracking {
+  orderNumber: string;
+  trackingNumber: string | null;
+  stage: ShipmentStage;
+  expectedDelivery: string | null;
+  needsAttention: boolean;
+  /** False when DTDC couldn't be asked just now, so `events` may be old or empty. */
+  live: boolean;
+  events: { label: string; location: string | null; at: string | null }[];
+}
+
 export const claimOrdersRequestSchema = z.object({
   tokens: z.array(z.string().min(20).max(100)).max(25),
 });

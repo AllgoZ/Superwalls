@@ -21,11 +21,13 @@ interface Props {
   canCheck: boolean;
   canCancel: boolean;
   canEditNumber: boolean;
+  /** An open order without a number: show the box straight away. */
+  startOpen: boolean;
 }
 
-export function DtdcActions({ orderId, trackingNumber, expectedDelivery, canBook, retrying, canCheck, canCancel, canEditNumber }: Props) {
+export function DtdcActions({ orderId, trackingNumber, expectedDelivery, canBook, retrying, canCheck, canCancel, canEditNumber, startOpen }: Props) {
   const { run, busy } = useAdminAction();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(startOpen);
   const [number, setNumber] = useState(trackingNumber ?? "");
   const [expected, setExpected] = useState(expectedDelivery);
 
@@ -54,10 +56,19 @@ export function DtdcActions({ orderId, trackingNumber, expectedDelivery, canBook
     event.preventDefault();
     const parsed = trackingNumberSchema.safeParse(number);
     if (!parsed.success) return void toast.error(parsed.error.issues[0]?.message ?? "Check the number.");
-    const ok = await run(() => adminCall("orders.dtdcSetNumber", { orderId, trackingNumber: parsed.data, expectedDelivery: expected }), {
-      success: "Consignment number saved",
-    });
-    if (ok) setEditing(false);
+    const result = await run(() =>
+      adminCall<{ check: { advanced: boolean; stage: string | null; statusText: string | null; error: string | null } | null; autoStatus: boolean }>(
+        "orders.dtdcSetNumber",
+        { orderId, trackingNumber: parsed.data, expectedDelivery: expected },
+      ),
+    );
+    if (!result) return;
+    setEditing(false);
+    const { check: first, autoStatus } = result;
+    if (first?.error) toast.warning(`Number saved. ${first.error}`);
+    else if (first?.advanced) toast.success(`Number saved. Order updated to ${first.stage?.replace(/_/g, " ")}.`);
+    else toast.success(first?.statusText ? `Number saved. DTDC says: ${first.statusText}.` : "Tracking number saved.");
+    if (!autoStatus) toast.warning("Automatic updates are off. Turn them on in Settings → DTDC courier.");
   }
 
   return (
@@ -81,14 +92,14 @@ export function DtdcActions({ orderId, trackingNumber, expectedDelivery, canBook
           ) : null}
           {canEditNumber && !editing ? (
             <Button size="sm" variant="ghost" onClick={() => setEditing(true)} disabled={busy}>
-              {trackingNumber ? "Edit number" : "Enter number"}
+              {trackingNumber ? "Edit tracking number" : "Add tracking number"}
             </Button>
           ) : null}
         </div>
         {editing ? (
           <form onSubmit={save} className="space-y-2" noValidate>
             <div className="space-y-1">
-              <Label htmlFor="dtdc-number" className="text-xs font-semibold">Consignment number from DTDC</Label>
+              <Label htmlFor="dtdc-number" className="text-xs font-semibold">DTDC tracking (consignment) number</Label>
               <Input id="dtdc-number" value={number} onChange={(e) => setNumber(e.target.value)} maxLength={30} className="h-9 font-mono text-sm" />
             </div>
             <div className="space-y-1">
@@ -96,7 +107,7 @@ export function DtdcActions({ orderId, trackingNumber, expectedDelivery, canBook
               <Input id="dtdc-expected" value={expected} onChange={(e) => setExpected(e.target.value)} maxLength={60} placeholder="For example: 12 Dec" className="h-9 text-sm" />
             </div>
             <div className="flex gap-2">
-              <Button type="submit" size="sm" disabled={busy}>Save</Button>
+              <Button type="submit" size="sm" disabled={busy}>Save and start tracking</Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)} disabled={busy}>Close</Button>
             </div>
           </form>

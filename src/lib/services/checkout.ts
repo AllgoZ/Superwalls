@@ -1,4 +1,4 @@
-import type { CheckoutRequest, CheckoutResponse, OrderPayload } from "@/lib/checkout/contract";
+import type { CheckoutRequest, CheckoutResponse, OrderPayload, ShipmentTracking } from "@/lib/checkout/contract";
 import { getGuestToken, removeGuestOrderRefs, listGuestOrderRefs, saveGuestOrderRef } from "@/lib/checkout/local-state";
 import type { Order } from "@/lib/types";
 import { apiPost } from "./api";
@@ -51,6 +51,12 @@ export async function trackGuestOrder(orderNumber: string, token: string): Promi
     if (error instanceof ServiceError && error.code === "NOT_FOUND") return null;
     throw error;
   }
+}
+
+/** Parcel status by order number or courier tracking number. Carries no personal or order details. */
+export async function trackShipment(reference: string): Promise<ShipmentTracking> {
+  const { tracking } = await apiPost<{ tracking: ShipmentTracking }>("/api/orders/track-shipment", { reference });
+  return tracking;
 }
 
 /** Guest orders remembered on this device, fetched fresh via their tokens (unknown/claimed ones are dropped). */

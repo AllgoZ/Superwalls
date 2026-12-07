@@ -21,7 +21,7 @@ export interface TrackingSummary {
 const STAGES: [CourierStage, string[]][] = [
   ["delivered", ["delivered", "dlv"]],
   ["out_for_delivery", ["outfordelivery", "ofd", "outdlv"]],
-  ["shipped", ["pickedup", "pickupcompleted", "pickupdone", "intransit", "reachedathub", "inscanathub", "outscanathub", "dispatched", "ipmf"]],
+  ["shipped", ["pickedup", "pickupcompleted", "pickupdone", "intransit", "intransittohub", "bookedathub", "reachedathub", "inscanathub", "outscanathub", "dispatched", "ipmf"]],
 ];
 const PROBLEMS = new Set(["undelivered", "notdelivered", "nondlv", "deliveryattempted", "attempted", "cancelled", "lost", "damaged"]);
 
@@ -82,6 +82,42 @@ export function parseTracking(body: unknown): TrackingSummary {
     needsAttention: Boolean(problem) && stage !== "delivered",
     expectedDelivery,
   };
+}
+
+const EVENT_LABELS: Record<string, string> = {
+  softdataupload: "Shipment details received",
+  pickupawaited: "Waiting for pickup",
+  bookedathub: "Received at DTDC branch",
+  intransit: "In transit",
+  intransittohub: "In transit",
+  outfordelivery: "Out for delivery",
+  delivered: "Delivered",
+};
+
+export interface CourierEvent {
+  label: string;
+  location: string | null;
+  at: string | null;
+}
+
+/**
+ * The parcel's journey for the customer, newest first. Only the event name, hub and time are read: the reply also has
+ * receiver, note, signature and picture fields that must never reach a public page.
+ */
+export function trackingEvents(body: unknown): CourierEvent[] {
+  const events = (body as { events?: unknown } | null)?.events;
+  if (!Array.isArray(events)) return [];
+  const text = (value: unknown) => (typeof value === "string" ? value.trim().slice(0, 60) : "");
+  return events
+    .flatMap((event: { type?: unknown; customer_update?: unknown; hub_name?: unknown; event_time?: unknown } | null) => {
+      const type = text(event?.type);
+      const other = (text(event?.customer_update) || type).replace(/_/g, " ");
+      const label = EVENT_LABELS[plain(type)] ?? other.charAt(0).toUpperCase() + other.slice(1);
+      if (!label) return [];
+      const time = typeof event?.event_time === "number" ? new Date(event.event_time) : null;
+      return [{ label, location: text(event?.hub_name) || null, at: time && !Number.isNaN(time.getTime()) ? time.toISOString() : null }];
+    })
+    .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
 }
 
 /** The most useful human-readable reason in a refusal, whatever shape it has. */
